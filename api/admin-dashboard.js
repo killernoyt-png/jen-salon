@@ -28,6 +28,16 @@
 	const ADMIN_TAB_KEY = 'jen_salon_admin_tab';
 	const ADMIN_TABS = ['overview', 'bookings', 'reports', 'inventory', 'rfid', 'password'];
 	let activeAdminTab = 'overview';
+	const INVENTORY_READONLY_NOTE = 'Read-only on GitHub Pages — open localhost to add products or save stock changes.';
+
+	function isLocalhostHost() {
+		const host = String(window.location.hostname || '').toLowerCase();
+		return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.test');
+	}
+
+	function canEditInventory() {
+		return isLocalhostHost() && !staticAdminMode;
+	}
 
 	function setAdminTab(tabName) {
 		const nextTab = ADMIN_TABS.includes(tabName) ? tabName : 'overview';
@@ -181,18 +191,13 @@
 			return { ok: true };
 		}
 		if (route === 'admin/products') {
+			if (String(options.method || 'GET').toUpperCase() === 'POST') {
+				throw new Error('Inventory edits are only available on localhost.');
+			}
 			return { products: db.products };
 		}
 		if (route === 'admin/products/stock') {
-			const product = db.products.find((item) => Number(item.id) === Number(body.id));
-			if (!product) throw new Error('Product not found.');
-			const qty = Number(body.stock_quantity);
-			if (!Number.isInteger(qty) || qty < 0 || qty > 1000000) {
-				throw new Error('Enter a valid stock quantity.');
-			}
-			product.stock_quantity = qty;
-			saveStaticDb(db);
-			return { ok: true };
+			throw new Error('Inventory edits are only available on localhost.');
 		}
 		if (route === 'admin/reports') {
 			return { reports: db.reports };
@@ -529,37 +534,63 @@
 	}
 
 	function renderProducts(products) {
+		const editable = canEditInventory();
+		const addForm = document.querySelector('#admin-product-add-form');
+		if (addForm) addForm.hidden = !editable;
+		const actionCol = document.querySelector('#admin-products-action-col');
+		if (actionCol) actionCol.hidden = !editable;
+		const messageEl = document.querySelector('#admin-products-message');
+		if (messageEl) {
+			if (!editable) {
+				messageEl.textContent = INVENTORY_READONLY_NOTE;
+			} else if (messageEl.textContent === INVENTORY_READONLY_NOTE) {
+				messageEl.textContent = '';
+			}
+		}
+
 		const body = document.querySelector('#admin-products');
 		if (!products.length) {
-			body.innerHTML = '<tr><td class="admin-empty" colspan="6">No active products are in inventory.</td></tr>';
+			body.innerHTML = `<tr><td class="admin-empty" colspan="${editable ? 6 : 5}">No active products are in inventory.</td></tr>`;
 			return;
 		}
 		body.innerHTML = products.map((product) => {
 			const low = product.stock_quantity <= product.low_stock_threshold;
 			const reminder = low ? product.reminder : 'Stock level is healthy.';
+			const stockCell = editable
+				? `<input class="product-stock" type="number" min="0" max="1000000" step="1" value="${product.stock_quantity}" aria-label="Stock quantity">`
+				: `<strong>${product.stock_quantity}</strong>`;
+			const actionCell = editable
+				? '<td><button class="admin-secondary-button product-save" type="button">Save stock</button></td>'
+				: '';
 			return `<tr data-product-id="${product.id}">
 				<td><strong>${escapeHtml(product.name)}</strong></td>
 				<td>${escapeHtml(product.sku)}</td>
-				<td><input class="product-stock" type="number" min="0" max="1000000" step="1" value="${product.stock_quantity}" aria-label="Stock quantity"></td>
+				<td>${stockCell}</td>
 				<td>${product.low_stock_threshold}</td>
 				<td><span class="admin-tag ${low ? 'low-stock' : ''}">${escapeHtml(reminder)}</span></td>
-				<td><button class="admin-secondary-button product-save" type="button">Update stock</button></td>
+				${actionCell}
 			</tr>`;
 		}).join('');
+		if (!editable) return;
 		body.querySelectorAll('.product-save').forEach((button) => {
 			button.addEventListener('click', async () => {
 				const row = button.closest('tr');
+				const productName = row.querySelector('td strong')?.textContent || 'product';
+				const qty = Number(row.querySelector('.product-stock').value);
 				button.disabled = true;
+				if (messageEl) messageEl.textContent = `Saving stock for ${productName}…`;
 				try {
 					await request('admin/products/stock', {
 						method: 'POST',
 						body: JSON.stringify({
 							id: Number(row.dataset.productId),
-							stock_quantity: Number(row.querySelector('.product-stock').value)
+							stock_quantity: qty
 						})
 					});
+					if (messageEl) messageEl.textContent = `Saved stock for ${productName} (${qty}).`;
 					await loadDashboard();
 				} catch (error) {
+					if (messageEl) messageEl.textContent = `Stock update failed: ${error.message}`;
 					document.querySelector('#admin-last-updated').textContent = `Stock update failed: ${error.message}`;
 				} finally {
 					button.disabled = false;
@@ -1140,6 +1171,35 @@
 			await loadRfidPanel();
 		} catch (error) {
 			message.textContent = `Registration failed: ${error.message}`;
+		} finally {
+			button.disabled = false;
+		}
+	});
+	document.querySelector('#admin-product-add-form')?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		if (!canEditInventory()) return;
+		const form = event.currentTarget;
+		const formData = new FormData(form);
+		const button = document.querySelector('#admin-product-add-button');
+		const message = document.querySelector('#admin-products-message');
+		button.disabled = true;
+		message.textContent = 'Adding product…';
+		try {
+			const result = await request('admin/products', {
+				method: 'POST',
+				body: JSON.stringify({
+					name: formData.get('name'),
+					sku: formData.get('sku'),
+					stock_quantity: Number(formData.get('stock_quantity') || 0),
+					low_stock_threshold: Number(formData.get('low_stock_threshold') || 5),
+					reminder: formData.get('reminder')
+				})
+			});
+			form.reset();
+			message.textContent = `${result.message} (${result.product.name} · ${result.product.sku} · ${result.product.stock_quantity} in stock)`;
+			await loadDashboard();
+		} catch (error) {
+			message.textContent = `Could not add product: ${error.message}`;
 		} finally {
 			button.disabled = false;
 		}

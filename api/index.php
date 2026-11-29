@@ -496,6 +496,75 @@ try {
         respond(200, ['products' => $products]);
     }
 
+    if ($route === 'admin/products' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $data = requestData();
+        $name = trim((string) ($data['name'] ?? ''));
+        $sku = strtoupper(trim((string) ($data['sku'] ?? '')));
+        $quantity = filter_var($data['stock_quantity'] ?? 0, FILTER_VALIDATE_INT);
+        $threshold = filter_var($data['low_stock_threshold'] ?? 5, FILTER_VALIDATE_INT);
+        $reminder = trim((string) ($data['reminder'] ?? ''));
+        if ($reminder === '') {
+            $reminder = 'Restock when stock reaches the low-stock threshold.';
+        }
+        if (strlen($name) < 1 || strlen($name) > 160) {
+            respond(422, ['error' => 'Enter a product name (1 to 160 characters).']);
+        }
+        if (strlen($sku) < 1 || strlen($sku) > 80) {
+            respond(422, ['error' => 'Enter a product SKU (1 to 80 characters).']);
+        }
+        if ($quantity === false || $quantity < 0 || $quantity > 1000000) {
+            respond(422, ['error' => 'Enter a valid non-negative stock quantity.']);
+        }
+        if ($threshold === false || $threshold < 0 || $threshold > 1000000) {
+            respond(422, ['error' => 'Enter a valid non-negative low-stock threshold.']);
+        }
+        if (strlen($reminder) > 255) {
+            respond(422, ['error' => 'Reminder must be 255 characters or fewer.']);
+        }
+
+        $existingStmt = $pdo->prepare('SELECT id, is_active FROM products WHERE sku = ?');
+        $existingStmt->execute([$sku]);
+        $existing = $existingStmt->fetch();
+        if ($existing) {
+            if ((int) $existing['is_active'] === 1) {
+                respond(409, ['error' => 'A product with that SKU already exists.']);
+            }
+            $productId = (int) $existing['id'];
+            $reactivate = $pdo->prepare(
+                'UPDATE products SET name = ?, stock_quantity = ?, low_stock_threshold = ?, reminder = ?, is_active = 1 WHERE id = ?'
+            );
+            $reactivate->execute([$name, $quantity, $threshold, $reminder, $productId]);
+        } else {
+            try {
+                $insert = $pdo->prepare(
+                    'INSERT INTO products (name, sku, stock_quantity, low_stock_threshold, reminder, is_active)
+                     VALUES (?, ?, ?, ?, ?, 1)'
+                );
+                $insert->execute([$name, $sku, $quantity, $threshold, $reminder]);
+                $productId = (int) $pdo->lastInsertId();
+            } catch (PDOException $error) {
+                if ($error->getCode() === '23000') {
+                    respond(409, ['error' => 'A product with that SKU already exists.']);
+                }
+                throw $error;
+            }
+        }
+
+        respond(201, [
+            'message' => 'Product added to inventory.',
+            'product' => [
+                'id' => $productId,
+                'name' => $name,
+                'sku' => $sku,
+                'stock_quantity' => $quantity,
+                'low_stock_threshold' => $threshold,
+                'reminder' => $reminder,
+            ],
+        ]);
+    }
+
     if ($route === 'admin/products/stock' && $method === 'POST') {
         requireAdmin();
         requireCsrf();
