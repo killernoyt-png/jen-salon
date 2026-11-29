@@ -32,11 +32,6 @@ initialize_database() {
     | mysql --ssl=0 -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" "$MYSQLDATABASE"
 }
 
-mkdir -p /var/www/html/uploads/gallery
-if [ ! -f /var/www/html/uploads/gallery/.htaccess ]; then
-  printf '%s\n' 'Options -Indexes' '<FilesMatch "\\.(?i:php|phtml|php3|php4|php5|phar)$">' '    Require all denied' '</FilesMatch>' > /var/www/html/uploads/gallery/.htaccess
-fi
-
 "$@" &
 apache_pid=$!
 initialize_database
