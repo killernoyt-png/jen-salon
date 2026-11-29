@@ -1529,7 +1529,7 @@
 						<section class="admin-card" aria-labelledby="admin-products-title">
 							<div class="admin-card-heading"><div><h3 id="admin-products-title">Product inventory</h3><p>Low-stock reminders appear at or below each product's threshold.</p></div></div>
 							<div class="admin-inventory-content">
-								<form id="admin-product-add-form" class="admin-product-form" hidden>
+								<form id="admin-product-add-form" class="admin-product-form">
 									<div>
 										<label class="field-label" for="admin-product-name">Product name</label>
 										<input id="admin-product-name" name="name" type="text" maxlength="160" placeholder="e.g. Argan Hair Mask" required />
@@ -1554,7 +1554,7 @@
 								</form>
 								<p class="admin-report-message" id="admin-products-message" role="status" aria-live="polite"></p>
 							</div>
-							<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>In stock</th><th>Threshold</th><th>Reminder</th><th id="admin-products-action-col" hidden>Save</th></tr></thead><tbody id="admin-products"></tbody></table></div>
+							<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>In stock</th><th>Threshold</th><th>Reminder</th><th id="admin-products-action-col">Save</th></tr></thead><tbody id="admin-products"></tbody></table></div>
 						</section>
 					</div>
 
@@ -2531,6 +2531,6 @@
 			menuToggle.textContent = isOpen ? '×' : '☰';
 		});
 	</script>
-	<script src="api/admin-dashboard.js?v=12"></script>
+	<script src="api/admin-dashboard.js?v=13"></script>
 </body>
 </html>

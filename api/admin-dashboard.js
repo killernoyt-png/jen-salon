@@ -28,16 +28,7 @@
 	const ADMIN_TAB_KEY = 'jen_salon_admin_tab';
 	const ADMIN_TABS = ['overview', 'bookings', 'reports', 'inventory', 'rfid', 'password'];
 	let activeAdminTab = 'overview';
-	const INVENTORY_READONLY_NOTE = 'Read-only on GitHub Pages — open localhost to add products or save stock changes.';
-
-	function isLocalhostHost() {
-		const host = String(window.location.hostname || '').toLowerCase();
-		return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.test');
-	}
-
-	function canEditInventory() {
-		return isLocalhostHost() && !staticAdminMode;
-	}
+	const INVENTORY_STATIC_NOTE = 'Online mode — new products and stock updates are saved in this browser.';
 
 	function setAdminTab(tabName) {
 		const nextTab = ADMIN_TABS.includes(tabName) ? tabName : 'overview';
@@ -87,6 +78,7 @@
 		if (!Array.isArray(db.scans)) db.scans = [];
 		if (!Array.isArray(db.reports)) db.reports = [];
 		if (!db.nextBookingId) db.nextBookingId = db.bookings.reduce((m, b) => Math.max(m, Number(b.id || 0)), 0) + 1;
+		if (!db.nextProductId) db.nextProductId = db.products.reduce((m, p) => Math.max(m, Number(p.id || 0)), 0) + 1;
 		if (!db.nextClientId) db.nextClientId = db.clients.reduce((m, c) => Math.max(m, Number(c.id || 0)), 0) + 1;
 		return db;
 	}
@@ -192,12 +184,43 @@
 		}
 		if (route === 'admin/products') {
 			if (String(options.method || 'GET').toUpperCase() === 'POST') {
-				throw new Error('Inventory edits are only available on localhost.');
+				const name = String(body.name || '').trim();
+				const sku = String(body.sku || '').trim().toUpperCase();
+				const qty = Number(body.stock_quantity ?? 0);
+				const threshold = Number(body.low_stock_threshold ?? 5);
+				const reminder = String(body.reminder || '').trim() || 'Restock when stock reaches the low-stock threshold.';
+				if (!name || name.length > 160) throw new Error('Enter a product name (1 to 160 characters).');
+				if (!sku || sku.length > 80) throw new Error('Enter a product SKU (1 to 80 characters).');
+				if (!Number.isInteger(qty) || qty < 0 || qty > 1000000) throw new Error('Enter a valid non-negative stock quantity.');
+				if (!Number.isInteger(threshold) || threshold < 0 || threshold > 1000000) throw new Error('Enter a valid non-negative low-stock threshold.');
+				if (reminder.length > 255) throw new Error('Reminder must be 255 characters or fewer.');
+				if (db.products.some((item) => String(item.sku || '').toUpperCase() === sku)) {
+					throw new Error('A product with that SKU already exists.');
+				}
+				const product = {
+					id: db.nextProductId++,
+					name,
+					sku,
+					stock_quantity: qty,
+					low_stock_threshold: threshold,
+					reminder
+				};
+				db.products.push(product);
+				saveStaticDb(db);
+				return { message: 'Product added to inventory.', product };
 			}
-			return { products: db.products };
+			return { products: [...db.products].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))) };
 		}
 		if (route === 'admin/products/stock') {
-			throw new Error('Inventory edits are only available on localhost.');
+			const product = db.products.find((item) => Number(item.id) === Number(body.id));
+			if (!product) throw new Error('Product not found.');
+			const qty = Number(body.stock_quantity);
+			if (!Number.isInteger(qty) || qty < 0 || qty > 1000000) {
+				throw new Error('Enter a valid non-negative stock quantity.');
+			}
+			product.stock_quantity = qty;
+			saveStaticDb(db);
+			return { message: 'Stock quantity updated.' };
 		}
 		if (route === 'admin/reports') {
 			return { reports: db.reports };
@@ -534,44 +557,32 @@
 	}
 
 	function renderProducts(products) {
-		const editable = canEditInventory();
 		const addForm = document.querySelector('#admin-product-add-form');
-		if (addForm) addForm.hidden = !editable;
+		if (addForm) addForm.hidden = false;
 		const actionCol = document.querySelector('#admin-products-action-col');
-		if (actionCol) actionCol.hidden = !editable;
+		if (actionCol) actionCol.hidden = false;
 		const messageEl = document.querySelector('#admin-products-message');
-		if (messageEl) {
-			if (!editable) {
-				messageEl.textContent = INVENTORY_READONLY_NOTE;
-			} else if (messageEl.textContent === INVENTORY_READONLY_NOTE) {
-				messageEl.textContent = '';
-			}
+		if (messageEl && staticAdminMode && !messageEl.textContent) {
+			messageEl.textContent = INVENTORY_STATIC_NOTE;
 		}
 
 		const body = document.querySelector('#admin-products');
 		if (!products.length) {
-			body.innerHTML = `<tr><td class="admin-empty" colspan="${editable ? 6 : 5}">No active products are in inventory.</td></tr>`;
+			body.innerHTML = '<tr><td class="admin-empty" colspan="6">No active products are in inventory.</td></tr>';
 			return;
 		}
 		body.innerHTML = products.map((product) => {
 			const low = product.stock_quantity <= product.low_stock_threshold;
 			const reminder = low ? product.reminder : 'Stock level is healthy.';
-			const stockCell = editable
-				? `<input class="product-stock" type="number" min="0" max="1000000" step="1" value="${product.stock_quantity}" aria-label="Stock quantity">`
-				: `<strong>${product.stock_quantity}</strong>`;
-			const actionCell = editable
-				? '<td><button class="admin-secondary-button product-save" type="button">Save stock</button></td>'
-				: '';
 			return `<tr data-product-id="${product.id}">
 				<td><strong>${escapeHtml(product.name)}</strong></td>
 				<td>${escapeHtml(product.sku)}</td>
-				<td>${stockCell}</td>
+				<td><input class="product-stock" type="number" min="0" max="1000000" step="1" value="${product.stock_quantity}" aria-label="Stock quantity"></td>
 				<td>${product.low_stock_threshold}</td>
 				<td><span class="admin-tag ${low ? 'low-stock' : ''}">${escapeHtml(reminder)}</span></td>
-				${actionCell}
+				<td><button class="admin-secondary-button product-save" type="button">Save stock</button></td>
 			</tr>`;
 		}).join('');
-		if (!editable) return;
 		body.querySelectorAll('.product-save').forEach((button) => {
 			button.addEventListener('click', async () => {
 				const row = button.closest('tr');
@@ -1177,7 +1188,6 @@
 	});
 	document.querySelector('#admin-product-add-form')?.addEventListener('submit', async (event) => {
 		event.preventDefault();
-		if (!canEditInventory()) return;
 		const form = event.currentTarget;
 		const formData = new FormData(form);
 		const button = document.querySelector('#admin-product-add-button');
