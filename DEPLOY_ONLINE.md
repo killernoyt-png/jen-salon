@@ -1,10 +1,18 @@
 # Put Jen's Salon online (website + PHP API + MySQL + ESP32)
 
+This repository is deployed with GitHub Pages for the static website and Railway for the PHP API and MySQL database. The current Railway API endpoint is `https://api-production-2fbbd902.up.railway.app/api/index.php`.
+
 GitHub Pages can only serve static files, so the PHP API and MySQL database need a PHP host.
 Pick any host that offers **PHP 8+, MySQL, and HTTPS** (a free tier is fine to start). Check that the
 host lets scripts call the API without a browser-only JavaScript challenge page, because the ESP32 cannot pass one.
 
-## 1. Build the package (on this PC)
+## Railway deployment
+
+The Railway project contains an `api` service connected to `killernoyt-png/jen-salon` on the `main` branch and a MySQL service. Railway injects the MySQL connection variables into the API service. The API container imports `database/jen_salon.sql` on startup and serves the health check at `/api/index.php?route=health`.
+
+The GitHub Pages configuration in `site-config.js` points the browser to the Railway API. Pushes to `main` rebuild the API service after the repository source is connected in Railway.
+
+## 1. Build the package for another host (on this PC)
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\build-deploy-package.ps1
 ```
@@ -31,5 +39,5 @@ In `firmware/SalonRfidReader/secrets.h` set:
 ```cpp
 static const char *ONLINE_API_BASE_URL = "https://YOUR-DOMAIN/api/index.php";
 ```
-In the same header, define SALON_API_ROOT_CA as the PEM string for the public root CA used by your host. Re-flash. A configured online reader uses that endpoint exclusively, so a public outage cannot redirect attendance to the local database.
+Set `ONLINE_API_BASE_URL` to the public API URL in `firmware/SalonRfidReader/secrets.h`, then re-flash. The reader uses the configured online endpoint first so it shares the Railway database with the website.
 Use the same MySQL database for everything by keeping the ESP32 on the online URL.
