@@ -1988,9 +1988,52 @@
 			renderHomeFlow();
 		}
 
-		function formatStaticBookingMessage(service, stylist, dateLabel, time, paymentMethod, hasReward) {
+		const STATIC_DB_KEY = 'jen_salon_static_db_v1';
+
+		function to24HourTime(timeLabel) {
+			const match = String(timeLabel || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+			if (!match) return '10:00:00';
+			let hour = Number(match[1]) % 12;
+			if (match[3].toUpperCase() === 'PM') hour += 12;
+			return `${String(hour).padStart(2, '0')}:${match[2]}:00`;
+		}
+
+		function saveStaticBooking({ client_name, service, stylist, appointment_date, appointment_time, payment_method, reward_requested }) {
+			let db;
+			try {
+				db = JSON.parse(window.localStorage.getItem(STATIC_DB_KEY) || 'null');
+			} catch {
+				db = null;
+			}
+			if (!db || typeof db !== 'object') {
+				db = { adminPassword: '1234', nextBookingId: 1, bookings: [], products: null, nextClientId: 1, clients: [], scans: [], reports: [] };
+			}
+			if (!Array.isArray(db.bookings)) db.bookings = [];
+			const id = Number(db.nextBookingId || (db.bookings.reduce((max, item) => Math.max(max, Number(item.id || 0)), 0) + 1));
+			db.nextBookingId = id + 1;
+			db.bookings.unshift({
+				id,
+				client_name: String(client_name || '').trim(),
+				service_name: service.name,
+				stylist_name: stylist.name,
+				appointment_at: `${appointment_date} ${to24HourTime(appointment_time)}`,
+				quoted_amount: Number(service.price || 0),
+				paid_amount: null,
+				paid_at: null,
+				status: 'pending',
+				payment_status: 'unpaid',
+				payment_method: payment_method === 'gcash' ? 'gcash' : 'cash',
+				reward_requested: Boolean(reward_requested),
+				created_at: new Date().toISOString()
+			});
+			window.localStorage.setItem(STATIC_DB_KEY, JSON.stringify(db));
+			notifyAdminNewBooking();
+			return { booking_id: id, message: 'Your appointment request was saved in static preview mode.' };
+		}
+
+		function formatStaticBookingMessage(bookingId, service, stylist, dateLabel, time, paymentMethod, hasReward) {
 			const rewardLabel = hasReward ? ' Your loyalty reward request was noted.' : '';
-			return `Booking request prepared: ${service.name} with ${stylist.name} on ${dateLabel} at ${time} (${paymentMethodLabel(paymentMethod)}).${rewardLabel} Call or text 09750393405 to confirm your appointment with Jen's Salon.`;
+			return `Booking #${bookingId} prepared: ${service.name} with ${stylist.name} on ${dateLabel} at ${time} (${paymentMethodLabel(paymentMethod)}).${rewardLabel} Saved in this browser's static preview — call or text 09750393405 to confirm with Jen's Salon.`;
 		}
 
 		async function initializePortal() {
@@ -2167,7 +2210,16 @@
 			try {
 				let summary;
 				if (isStaticMode) {
-					summary = formatStaticBookingMessage(service, stylist, dateLabel, appointmentTime, paymentMethod, Boolean(formData.get('homeReward')));
+					const saved = saveStaticBooking({
+						client_name: formData.get('homeClientName'),
+						service,
+						stylist,
+						appointment_date: appointmentDate,
+						appointment_time: appointmentTime,
+						payment_method: paymentMethod,
+						reward_requested: Boolean(formData.get('homeReward'))
+					});
+					summary = formatStaticBookingMessage(saved.booking_id, service, stylist, dateLabel, appointmentTime, paymentMethod, Boolean(formData.get('homeReward')));
 				} else {
 					const result = await apiRequest('bookings', {
 						method: 'POST',
@@ -2221,7 +2273,16 @@
 			try {
 				let summary;
 				if (isStaticMode) {
-					summary = formatStaticBookingMessage(service, stylist, dateLabel, formData.get('appointmentTime'), paymentMethod, Boolean(formData.get('reward')));
+					const saved = saveStaticBooking({
+						client_name: formData.get('clientName'),
+						service,
+						stylist,
+						appointment_date: formData.get('appointmentDate'),
+						appointment_time: formData.get('appointmentTime'),
+						payment_method: paymentMethod,
+						reward_requested: Boolean(formData.get('reward'))
+					});
+					summary = formatStaticBookingMessage(saved.booking_id, service, stylist, dateLabel, formData.get('appointmentTime'), paymentMethod, Boolean(formData.get('reward')));
 				} else {
 					const result = await apiRequest('bookings', {
 						method: 'POST',
@@ -2279,6 +2340,6 @@
 			menuToggle.textContent = isOpen ? '×' : '☰';
 		});
 	</script>
-	<script src="api/admin-dashboard.js?v=9"></script>
+	<script src="api/admin-dashboard.js?v=10"></script>
 </body>
 </html>

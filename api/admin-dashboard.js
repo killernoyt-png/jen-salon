@@ -21,6 +21,211 @@
 	const bookingDebounceTimers = new Map();
 	const bookingChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('jen-salon-bookings') : null;
 	const philippinesTimeZone = 'Asia/Manila';
+	let staticAdminMode = false;
+	const STATIC_DB_KEY = 'jen_salon_static_db_v1';
+	const STATIC_AUTH_KEY = 'jen_salon_static_admin_auth';
+	const STATIC_MODE_NOTE = 'Static browser mode — bookings and changes are saved in this browser.';
+
+	function defaultStaticProducts() {
+		return [
+			{ id: 1, name: 'Salon Shampoo', sku: 'DEMO-SHAMPOO', stock_quantity: 8, low_stock_threshold: 5, reminder: 'Restock salon shampoo before the next supply run.' },
+			{ id: 2, name: 'Hair Conditioner', sku: 'DEMO-CONDITIONER', stock_quantity: 3, low_stock_threshold: 5, reminder: 'Low stock: reorder conditioner.' },
+			{ id: 3, name: 'Hair Color Developer', sku: 'DEMO-DEVELOPER', stock_quantity: 2, low_stock_threshold: 4, reminder: 'Low stock: check developer stock before color appointments.' }
+		];
+	}
+
+	function loadStaticDb() {
+		let db = null;
+		try {
+			db = JSON.parse(window.localStorage.getItem(STATIC_DB_KEY) || 'null');
+		} catch {
+			db = null;
+		}
+		if (!db || typeof db !== 'object') db = {};
+		if (typeof db.adminPassword !== 'string' || !db.adminPassword) db.adminPassword = '1234';
+		if (!Array.isArray(db.bookings)) db.bookings = [];
+		if (!Array.isArray(db.products) || !db.products.length) db.products = defaultStaticProducts();
+		if (!Array.isArray(db.clients)) db.clients = [];
+		if (!Array.isArray(db.scans)) db.scans = [];
+		if (!Array.isArray(db.reports)) db.reports = [];
+		if (!db.nextBookingId) db.nextBookingId = db.bookings.reduce((m, b) => Math.max(m, Number(b.id || 0)), 0) + 1;
+		if (!db.nextClientId) db.nextClientId = db.clients.reduce((m, c) => Math.max(m, Number(c.id || 0)), 0) + 1;
+		return db;
+	}
+
+	function saveStaticDb(db) {
+		window.localStorage.setItem(STATIC_DB_KEY, JSON.stringify(db));
+	}
+
+	function localDateKey(date = new Date()) {
+		return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+	}
+
+	function staticSummary(bookings) {
+		const todayKey = localDateKey();
+		const monthPrefix = todayKey.slice(0, 7);
+		let bookingsToday = 0;
+		let pendingBookings = 0;
+		let incomeToday = 0;
+		let incomeMonth = 0;
+		bookings.forEach((b) => {
+			const status = b.status || 'pending';
+			if (status === 'pending') pendingBookings += 1;
+			if (status !== 'cancelled' && String(b.appointment_at || '').slice(0, 10) === todayKey) {
+				bookingsToday += 1;
+			}
+			if (status !== 'cancelled' && b.payment_status === 'paid' && b.paid_amount !== null) {
+				const paidKey = String(b.paid_at || b.appointment_at || '').slice(0, 10);
+				const amt = Number(b.paid_amount || 0);
+				if (paidKey === todayKey) incomeToday += amt;
+				if (paidKey.slice(0, 7) === monthPrefix) incomeMonth += amt;
+			}
+		});
+		return {
+			income_today: incomeToday,
+			income_month: incomeMonth,
+			bookings_today: bookingsToday,
+			pending_bookings: pendingBookings
+		};
+	}
+
+	function staticApiRequest(route, options = {}) {
+		const db = loadStaticDb();
+		let body = {};
+		if (options.body && !(options.body instanceof FormData)) {
+			try { body = JSON.parse(options.body); } catch { body = {}; }
+		}
+		const requireStaticAdmin = () => {
+			if (window.sessionStorage.getItem(STATIC_AUTH_KEY) !== '1') {
+				throw new Error('Please sign in as an administrator.');
+			}
+		};
+
+		if (route === 'admin/session') {
+			return {
+				authenticated: window.sessionStorage.getItem(STATIC_AUTH_KEY) === '1',
+				csrf_token: 'static-preview-token'
+			};
+		}
+		if (route === 'admin/login') {
+			if (String(body.username || '').trim() !== 'admin' || String(body.password || '') !== db.adminPassword) {
+				throw new Error('Invalid username or password.');
+			}
+			window.sessionStorage.setItem(STATIC_AUTH_KEY, '1');
+			return { authenticated: true, csrf_token: 'static-preview-token' };
+		}
+		if (route === 'admin/logout') {
+			window.sessionStorage.removeItem(STATIC_AUTH_KEY);
+			return { authenticated: false };
+		}
+
+		requireStaticAdmin();
+
+		if (route === 'admin/summary') {
+			return staticSummary(db.bookings);
+		}
+		if (route === 'admin/bookings') {
+			return { bookings: [...db.bookings].sort((a, b) => Number(b.id) - Number(a.id)) };
+		}
+		if (route === 'admin/bookings/update') {
+			const booking = db.bookings.find((item) => Number(item.id) === Number(body.id));
+			if (!booking) throw new Error('Booking not found.');
+			if (!['pending', 'confirmed', 'completed', 'cancelled'].includes(body.status)) {
+				throw new Error('Booking update is invalid.');
+			}
+			if (!['unpaid', 'paid'].includes(body.payment_status)) {
+				throw new Error('Booking update is invalid.');
+			}
+			booking.status = body.status;
+			booking.payment_status = body.payment_status;
+			if (body.payment_status === 'paid') {
+				const amt = Number(body.paid_amount);
+				if (!Number.isFinite(amt) || amt < 0 || amt > 10000000) {
+					throw new Error('Enter a valid collected amount.');
+				}
+				booking.paid_amount = Number(amt.toFixed(2));
+				if (!booking.paid_at) booking.paid_at = localDateKey();
+			} else {
+				booking.paid_amount = null;
+				booking.paid_at = null;
+			}
+			saveStaticDb(db);
+			return { ok: true };
+		}
+		if (route === 'admin/products') {
+			return { products: db.products };
+		}
+		if (route === 'admin/products/stock') {
+			const product = db.products.find((item) => Number(item.id) === Number(body.id));
+			if (!product) throw new Error('Product not found.');
+			const qty = Number(body.stock_quantity);
+			if (!Number.isInteger(qty) || qty < 0 || qty > 1000000) {
+				throw new Error('Enter a valid stock quantity.');
+			}
+			product.stock_quantity = qty;
+			saveStaticDb(db);
+			return { ok: true };
+		}
+		if (route === 'admin/reports') {
+			return { reports: db.reports };
+		}
+		if (route === 'admin/reports/upload' || route === 'admin/reports/import') {
+			throw new Error('Report file uploads require a PHP server. Excel, Word, and PDF exports work directly in your browser.');
+		}
+		if (route === 'admin/rfid') {
+			return { configured: false, clients: db.clients, scans: db.scans };
+		}
+		if (route === 'admin/rfid/clients') {
+			const name = String(body.name || '').trim();
+			const uid = String(body.rfid_uid || '').trim().toUpperCase().replace(/[^A-F0-9]/g, '');
+			const pts = Math.max(0, Math.round(Number(body.loyalty_points || 0)));
+			if (!name || uid.length < 4) throw new Error('Enter a client name and valid hex RFID UID.');
+			if (db.clients.some((c) => c.rfid_uid === uid)) throw new Error('That RFID card UID is already registered.');
+			const client = { id: db.nextClientId++, name, rfid_uid: uid, loyalty_points: pts, is_active: true, created_at: new Date().toISOString() };
+			db.clients.unshift(client);
+			saveStaticDb(db);
+			return { message: 'RFID client card registered.', client };
+		}
+		if (route === 'admin/rfid/clients/name') {
+			const client = db.clients.find((c) => Number(c.id) === Number(body.id));
+			const name = String(body.name || '').trim();
+			if (!client || !name) throw new Error('Enter a valid client name.');
+			client.name = name;
+			saveStaticDb(db);
+			return { message: 'Client renamed.', name };
+		}
+		if (route === 'admin/rfid/clients/points') {
+			const client = db.clients.find((c) => Number(c.id) === Number(body.id));
+			const pts = Math.max(0, Math.round(Number(body.loyalty_points || 0)));
+			if (!client) throw new Error('Client not found.');
+			client.loyalty_points = pts;
+			saveStaticDb(db);
+			return { message: 'Loyalty points updated.', loyalty_points: pts };
+		}
+		if (route === 'admin/rfid/clients/status') {
+			const client = db.clients.find((c) => Number(c.id) === Number(body.id));
+			if (!client) throw new Error('Client not found.');
+			client.is_active = Boolean(body.is_active);
+			saveStaticDb(db);
+			return { message: client.is_active ? 'Card activated.' : 'Card deactivated.' };
+		}
+		if (route === 'admin/rfid/clients/delete') {
+			db.clients = db.clients.filter((c) => Number(c.id) !== Number(body.id));
+			saveStaticDb(db);
+			return { message: 'Client card removed.' };
+		}
+		if (route === 'admin/password') {
+			if (String(body.current_password || '') !== db.adminPassword) {
+				throw new Error('Current password is incorrect.');
+			}
+			const nextPw = String(body.new_password || '');
+			if (nextPw.length < 8) throw new Error('New password must be at least 8 characters.');
+			db.adminPassword = nextPw;
+			saveStaticDb(db);
+			return { message: 'Admin password updated in browser preview.' };
+		}
+		throw new Error('This feature requires the local PHP/MySQL server.');
+	}
 
 	function updateAdminClock() {
 		if (!isAdminPage()) {
@@ -73,6 +278,9 @@
 	}
 
 	async function request(route, options = {}) {
+		if (staticAdminMode) {
+			return staticApiRequest(route, options);
+		}
 		const requestOptions = {
 			...options,
 			cache: 'no-store',
@@ -88,9 +296,17 @@
 				response = await fetch(apiUrl(route), requestOptions);
 				break;
 			} catch (error) {
-				if (requestOptions.method && requestOptions.method !== 'GET' || attempt >= 2) throw error;
+				if (requestOptions.method && requestOptions.method !== 'GET' || attempt >= 2) {
+					staticAdminMode = true;
+					return staticApiRequest(route, options);
+				}
 				await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
 			}
+		}
+		const contentType = response.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			staticAdminMode = true;
+			return staticApiRequest(route, options);
 		}
 		const data = await response.json();
 		if (!response.ok) throw new Error(data.error || 'The salon API request failed.');
@@ -194,7 +410,7 @@
 			lastBookingsSignature = '';
 			stateBadge.className = 'admin-tag recognized booking-save-state';
 			stateBadge.textContent = 'Saved';
-			document.querySelector('#admin-last-updated').textContent = '';
+			document.querySelector('#admin-last-updated').textContent = staticAdminMode ? STATIC_MODE_NOTE : '';
 		} catch (error) {
 			stateBadge.className = 'admin-tag unknown booking-save-state';
 			stateBadge.textContent = 'Failed';
@@ -217,7 +433,7 @@
 			});
 			renderMetrics(summary);
 			renderBookings(bookingData.bookings, force);
-			document.querySelector('#admin-last-updated').textContent = '';
+			document.querySelector('#admin-last-updated').textContent = staticAdminMode ? STATIC_MODE_NOTE : '';
 		} catch (error) {
 			document.querySelector('#admin-last-updated').textContent = `Could not refresh bookings: ${error.message}`;
 		}
@@ -780,7 +996,7 @@
 			renderProducts(productData.products);
 			renderReports(reportList.reports);
 			renderRfidPanel(rfidData);
-			document.querySelector('#admin-last-updated').textContent = '';
+			document.querySelector('#admin-last-updated').textContent = staticAdminMode ? STATIC_MODE_NOTE : '';
 		} catch (error) {
 			document.querySelector('#admin-last-updated').textContent = `Could not refresh salon data: ${error.message}`;
 		} finally {
@@ -946,5 +1162,10 @@
 			}
 		});
 	}
+	window.addEventListener('storage', (event) => {
+		if (event.key === STATIC_DB_KEY && isAdminPage() && !dashboardView.classList.contains('admin-hidden')) {
+			refreshBookingsLive();
+		}
+	});
 	if (isAdminPage()) checkSession();
 })();
