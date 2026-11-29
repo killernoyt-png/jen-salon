@@ -14,8 +14,8 @@ The client booking page, administrator dashboard, PHP API, MySQL schema, and ESP
 
    If your MySQL root account has a password, add `-p` and enter it when prompted.
 4. If needed, edit `api\config.php` for the local MySQL host, database, username, and password. Defaults are database `jen_salon`, user `root`, and an empty password.
-5. Open `http://localhost/jen-salon/client-dashboard.html`. Do not open the HTML with `file://`; API requests need Apache/PHP.
-6. The admin dashboard is part of the client portal page but hidden from the client homepage. Choose the discreet **Staff access** footer link to open it, then sign in with username `admin`, password `1234`. The **Admin** button opens it from client pages. Change the default password from the dashboard before making the site accessible outside your computer.
+5. Open `http://localhost/jen-salon/`. Do not open the HTML with `file://`; API requests need Apache/PHP.
+6. The admin dashboard is hidden from the client homepage and opens at `http://localhost/jen-salon/#admin11`, then sign in with username `admin`, password `1234`. Change the default password from the dashboard before making the site accessible outside your computer.
 
 The SQL file inserts example product rows so low-stock reminders can be seen. Replace their SKU and quantities with a physical stock count. No sample bookings or income are inserted. Daily/monthly income counts only bookings marked **Paid**, using the amount collected on the date the payment was recorded, and excludes cancelled bookings.
 

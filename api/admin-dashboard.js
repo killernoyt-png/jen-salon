@@ -311,7 +311,7 @@
 	}
 
 	function isAdminPage() {
-		return (window.location.hash === '#admin' || /\/admin\/?$/i.test(window.location.pathname))
+		return window.location.hash === '#admin11'
 			&& !document.querySelector('#admin').hidden;
 	}
 
