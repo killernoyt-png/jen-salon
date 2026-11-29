@@ -788,7 +788,7 @@
 		.admin-panel > .admin-card:first-child { margin-top: 0; }
 		.admin-quick-grid {
 			display: grid;
-			grid-template-columns: repeat(4, minmax(0, 1fr));
+			grid-template-columns: repeat(3, minmax(0, 1fr));
 			gap: 12px;
 			margin-top: 16px;
 		}
@@ -916,6 +916,161 @@
 		.admin-product-form input { width: 100%; min-height: 38px; padding: 0 11px; color: var(--ink); background: white; border: 1px solid #e5dad6; border-radius: 8px; font: inherit; font-size: 11px; }
 		@media (max-width: 960px) { .admin-product-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .admin-product-form button { grid-column: 1 / -1; justify-self: start; } }
 		@media (max-width: 680px) { .admin-product-form { grid-template-columns: 1fr; } }
+		.header-account-btn {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			min-height: 38px;
+			padding: 0 14px;
+			color: var(--rose-deep);
+			background: linear-gradient(180deg, #ffffff 0%, #f7ecea 100%);
+			border: 1px solid rgba(95, 52, 65, .2);
+			border-radius: 22px;
+			box-shadow: 0 3px 10px rgba(56, 31, 39, .07);
+			font-size: 12px;
+			font-weight: 600;
+			white-space: nowrap;
+			transition: background .15s ease, border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+		}
+		.header-account-btn:hover { background: linear-gradient(180deg, #fffbfa 0%, #eedce0 100%); border-color: var(--rose); transform: translateY(-1px); }
+		.header-account-btn[hidden] { display: none; }
+		.gallery-section { background: linear-gradient(180deg, #f3ebe6 0%, #eae0d8 100%); }
+		.gallery-grid {
+			display: grid;
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 20px;
+			margin-top: 28px;
+		}
+		.gallery-card {
+			overflow: hidden;
+			display: flex;
+			flex-direction: column;
+			background: linear-gradient(180deg, #fffdfa 0%, #faf3ee 100%);
+			border: 1px solid var(--border);
+			border-radius: 16px;
+			box-shadow: var(--shadow-sm);
+			cursor: pointer;
+			text-align: left;
+			padding: 0;
+			transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+		}
+		.gallery-card:hover { transform: translateY(-4px); border-color: rgba(134, 82, 96, .32); box-shadow: var(--shadow-md); }
+		.gallery-card-media { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: #ede2dc; }
+		.gallery-card-body { display: grid; gap: 6px; padding: 15px 17px 17px; }
+		.gallery-label-pill {
+			display: inline-block;
+			justify-self: start;
+			padding: 4px 10px;
+			color: var(--rose-deep);
+			background: #eddbe0;
+			border: 1px solid rgba(134, 82, 96, .18);
+			border-radius: 20px;
+			font-size: 10.5px;
+			font-weight: 600;
+		}
+		.gallery-card-body h3 { margin: 2px 0 0; color: var(--rose-deep); font-family: 'Playfair Display', Georgia, serif; font-size: 18px; font-weight: 600; }
+		.gallery-card-body p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+		.gallery-empty {
+			grid-column: 1 / -1;
+			padding: 34px 24px;
+			text-align: center;
+			color: var(--muted);
+			background: linear-gradient(180deg, #fffdfa 0%, #faf3ee 100%);
+			border: 1px dashed rgba(95, 52, 65, .24);
+			border-radius: 16px;
+			font-size: 14px;
+		}
+		.gallery-lightbox {
+			position: fixed;
+			inset: 0;
+			z-index: 40;
+			display: grid;
+			place-items: center;
+			padding: 24px;
+			background: rgba(23, 16, 18, .76);
+			backdrop-filter: blur(4px);
+		}
+		.gallery-lightbox[hidden] { display: none; }
+		.gallery-lightbox-card {
+			position: relative;
+			width: min(760px, 100%);
+			max-height: 90vh;
+			overflow: auto;
+			background: #fffdfa;
+			border-radius: 18px;
+			box-shadow: 0 24px 60px rgba(0, 0, 0, .35);
+		}
+		.gallery-lightbox-card img { width: 100%; max-height: 62vh; object-fit: contain; display: block; background: #1c1315; }
+		.gallery-lightbox-meta { display: grid; gap: 6px; padding: 18px 22px 22px; }
+		.gallery-lightbox-meta h3 { margin: 0; color: var(--rose-deep); font-family: 'Playfair Display', Georgia, serif; font-size: 22px; }
+		.gallery-lightbox-meta p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+		.gallery-lightbox-close {
+			position: absolute;
+			top: 12px;
+			right: 12px;
+			width: 38px;
+			height: 38px;
+			border-radius: 50%;
+			border: 1px solid rgba(255,255,255,.35);
+			background: rgba(23, 16, 18, .72);
+			color: white;
+			font-size: 20px;
+			display: grid;
+			place-items: center;
+		}
+		.account-section { background: linear-gradient(180deg, #f3ebe6 0%, #e7dcd3 100%); min-height: 70vh; }
+		.account-card {
+			width: min(100%, 460px);
+			margin: 24px auto 0;
+			padding: 26px;
+			background: linear-gradient(180deg, #fffdfa 0%, #faf3ee 100%);
+			border: 1px solid var(--border);
+			border-top: 3px solid var(--rose);
+			border-radius: 18px;
+			box-shadow: var(--shadow-md);
+		}
+		.account-mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; padding: 4px; background: #f2e5e2; border-radius: 26px; }
+		.account-mode-tab {
+			min-height: 36px;
+			border: 0;
+			border-radius: 22px;
+			background: transparent;
+			color: var(--rose-deep);
+			font-size: 12.5px;
+			font-weight: 600;
+		}
+		.account-mode-tab.active {
+			color: white;
+			background: linear-gradient(135deg, #8f5866 0%, #643543 100%);
+			box-shadow: 0 4px 12px rgba(82, 40, 53, .22);
+		}
+		.account-form { display: grid; gap: 12px; }
+		.account-form[hidden] { display: none; }
+		.account-form input { width: 100%; min-height: 42px; padding: 0 12px; color: var(--ink); background: white; border: 1px solid #dfd0cd; border-radius: 9px; font: inherit; font-size: 13px; }
+		.account-form .pill-button { width: 100%; margin-top: 6px; }
+		.account-profile-card { display: grid; gap: 14px; }
+		.account-profile-card[hidden] { display: none; }
+		.account-profile-row { display: grid; gap: 3px; padding: 12px 14px; background: #f7efeb; border: 1px solid rgba(95, 52, 65, .12); border-radius: 10px; }
+		.account-profile-row span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 600; }
+		.account-profile-row strong { font-size: 14px; color: var(--rose-deep); }
+		.account-profile-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+		.admin-gallery-content { display: grid; gap: 16px; padding: 17px 18px; }
+		.admin-gallery-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
+		.admin-gallery-form .full { grid-column: 1 / -1; }
+		.admin-gallery-form .field-label { margin-bottom: 6px; }
+		.admin-gallery-form input[type="text"], .admin-gallery-form input[type="url"] { width: 100%; min-height: 38px; padding: 0 11px; color: var(--ink); background: white; border: 1px solid #e5dad6; border-radius: 8px; font: inherit; font-size: 12px; }
+		.admin-gallery-form input[type="file"] { width: 100%; color: var(--muted); font: inherit; font-size: 12px; }
+		.admin-gallery-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+		.admin-gallery-item { display: flex; flex-direction: column; overflow: hidden; background: white; border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-sm); }
+		.admin-gallery-thumb { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #ede2dc; }
+		.admin-gallery-meta { display: grid; gap: 5px; padding: 11px 12px 12px; font-size: 12px; }
+		.admin-gallery-meta strong { color: var(--rose-deep); font-size: 13.5px; }
+		.admin-gallery-meta p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+		.admin-gallery-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+		.admin-client-reset-group { display: flex; align-items: center; gap: 6px; }
+		.admin-client-reset-group input { width: 145px; }
+		@media (max-width: 900px) { .gallery-grid, .admin-gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+		@media (max-width: 680px) { .gallery-grid, .admin-gallery-grid, .admin-gallery-form { grid-template-columns: 1fr; } .header-account-btn { min-height: 34px; padding: 0 10px; font-size: 11px; } }
 		.admin-empty, .admin-message { padding: 20px 22px; color: var(--muted); font-size: 11px; line-height: 1.6; }
 		.admin-login-card { width: min(100%, 390px); margin: 22px auto; padding: 23px; border-radius: 17px; box-shadow: 0 14px 36px rgba(82,61,55,.08); }
 		.admin-login-card > .admin-card-heading { padding-bottom: 15px !important; }
@@ -1031,6 +1186,7 @@
 			<a href="#rfid">RFID</a>
 		</nav>
 		<div class="header-actions">
+			<a class="header-account-btn" id="header-account-link" href="#account">Sign in</a>
 			<button class="menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="quick-menu">☰</button>
 		</div>
 		<div class="quick-menu" id="quick-menu" role="region" aria-label="Quick navigation menu" hidden>
@@ -1041,6 +1197,7 @@
 				<a href="#gallery">Gallery</a>
 				<a href="#about">About Us</a>
 				<a href="#booking">Book an Appointment</a>
+				<a href="#account" id="quick-account-link">Client Account</a>
 				<a href="#rfid">RFID Check-in</a>
 			</div>
 			<hr class="quick-menu-divider" />
@@ -1264,7 +1421,24 @@
 			</div>
 		</section>
 
-		<section class="page-section page-view" id="gallery" data-page="gallery" aria-label="Salon gallery">
+		<section class="page-section gallery-section page-view" id="gallery" data-page="gallery" aria-labelledby="gallery-title">
+			<div class="section-inner">
+				<p class="section-kicker">Salon portfolio</p>
+				<h2 class="section-title" id="gallery-title">Client transformations &amp; looks.</h2>
+				<p class="section-intro">Browse finished hair, makeup, and treatment results shared by Jen's Salon.</p>
+				<div class="gallery-grid" id="gallery-grid"></div>
+			</div>
+			<div class="gallery-lightbox" id="gallery-lightbox" role="dialog" aria-modal="true" aria-labelledby="gallery-lightbox-title" hidden>
+				<div class="gallery-lightbox-card">
+					<button class="gallery-lightbox-close" id="gallery-lightbox-close" type="button" aria-label="Close photo">×</button>
+					<img id="gallery-lightbox-image" src="" alt="" />
+					<div class="gallery-lightbox-meta">
+						<span class="gallery-label-pill" id="gallery-lightbox-label" hidden></span>
+						<h3 id="gallery-lightbox-title"></h3>
+						<p id="gallery-lightbox-caption"></p>
+					</div>
+				</div>
+			</div>
 		</section>
 
 		<section class="booking-section page-view" id="booking" data-page="booking" aria-labelledby="booking-title">
@@ -1342,6 +1516,58 @@
 				</form>
 			</div>
 		</section>
+		<section class="page-section account-section page-view" id="account" data-page="account" aria-labelledby="account-title" hidden>
+			<div class="section-inner">
+				<p class="section-kicker">Client portal</p>
+				<h1 class="section-title" id="account-title">Your Jen's Salon account</h1>
+				<p class="section-intro">Sign in or create a client account with your email and password to keep your details ready when booking.</p>
+				<div class="account-card" id="client-auth-card">
+					<div class="account-mode-tabs" role="tablist" aria-label="Account mode">
+						<button class="account-mode-tab active" id="client-mode-login" type="button" role="tab" aria-selected="true">Sign in</button>
+						<button class="account-mode-tab" id="client-mode-register" type="button" role="tab" aria-selected="false">Create account</button>
+					</div>
+					<form class="account-form" id="client-login-form">
+						<div>
+							<label class="field-label" for="client-login-email">Email</label>
+							<input id="client-login-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required />
+						</div>
+						<div>
+							<label class="field-label" for="client-login-password">Password</label>
+							<input id="client-login-password" name="password" type="password" autocomplete="current-password" required />
+						</div>
+						<button class="pill-button" type="submit">Sign in</button>
+					</form>
+					<form class="account-form" id="client-register-form" hidden>
+						<div>
+							<label class="field-label" for="client-register-name">Full name</label>
+							<input id="client-register-name" name="full_name" type="text" autocomplete="name" minlength="2" maxlength="120" placeholder="Your full name" required />
+						</div>
+						<div>
+							<label class="field-label" for="client-register-email">Email</label>
+							<input id="client-register-email" name="email" type="email" autocomplete="email" maxlength="190" placeholder="you@example.com" required />
+						</div>
+						<div>
+							<label class="field-label" for="client-register-password">Password (at least 8 characters)</label>
+							<input id="client-register-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required />
+						</div>
+						<button class="pill-button" type="submit">Create account</button>
+					</form>
+					<p class="admin-form-message" id="client-auth-message" role="status" aria-live="polite"></p>
+				</div>
+				<div class="account-card account-profile-card" id="client-profile-card" hidden>
+					<div class="admin-card-heading" style="padding:0 0 12px;background:none;border-bottom:1px solid rgba(95,52,65,.12)">
+						<div><h3>Signed in client</h3><p>Your name is ready whenever you request an appointment.</p></div>
+					</div>
+					<div class="account-profile-row"><span>Full name</span><strong id="client-profile-name"></strong></div>
+					<div class="account-profile-row"><span>Email</span><strong id="client-profile-email"></strong></div>
+					<div class="account-profile-row"><span>Password</span><strong>Protected (encrypted)</strong></div>
+					<div class="account-profile-actions">
+						<a class="pill-button" href="#booking">Book an appointment</a>
+						<button class="admin-secondary-button" id="client-logout-button" type="button">Sign out</button>
+					</div>
+				</div>
+			</div>
+		</section>
 		<section class="page-section rfid-section page-view" id="rfid" data-page="rfid" aria-labelledby="rfid-title" hidden>
 			<div class="section-inner">
 				<p class="section-kicker">ESP32 RFID Reader</p>
@@ -1398,6 +1624,8 @@
 						<div class="admin-tabs" role="tablist" aria-label="Admin sections">
 							<button class="admin-tab active" type="button" role="tab" aria-selected="true" data-admin-tab="overview">Admin</button>
 							<button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="bookings">Recent bookings <span class="admin-tab-badge" id="admin-pending-badge" hidden>0</span></button>
+							<button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="gallery">Gallery</button>
+							<button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="clients">Clients <span class="admin-tab-badge" id="admin-clients-badge" hidden>0</span></button>
 							<button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="reports">Reports</button>
 							<button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="inventory">Inventory</button>
 							<button class="admin-tab" id="admin-jump-rfid" type="button" role="tab" aria-selected="false" data-admin-tab="rfid">RFID settings</button>
@@ -1420,6 +1648,14 @@
 								<strong>Recent bookings</strong>
 								<span>Manage client appointments, statuses, and payments.</span>
 							</button>
+							<button class="admin-quick-card" type="button" data-admin-goto="gallery">
+								<strong>Gallery</strong>
+								<span>Insert photos and looks shown on the client Gallery page.</span>
+							</button>
+							<button class="admin-quick-card" type="button" data-admin-goto="clients">
+								<strong>Clients</strong>
+								<span>View client account emails and reset client passwords.</span>
+							</button>
 							<button class="admin-quick-card" type="button" data-admin-goto="reports">
 								<strong>Reports</strong>
 								<span>Download Excel, Word, PDF summaries or upload archives.</span>
@@ -1439,6 +1675,51 @@
 						<section class="admin-card" aria-labelledby="admin-bookings-title">
 							<div class="admin-card-heading"><div><h3 id="admin-bookings-title">Recent bookings</h3><p>Updates automatically in real time and auto-saves changes. Income counts bookings marked paid.</p></div></div>
 							<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Client</th><th>Service / stylist</th><th>Appointment</th><th>Price</th><th>Status</th><th>Payment</th><th>Auto-save</th></tr></thead><tbody id="admin-bookings"></tbody></table></div>
+						</section>
+					</div>
+
+					<div class="admin-panel" data-admin-panel="gallery" hidden>
+						<section class="admin-card" aria-labelledby="admin-gallery-title">
+							<div class="admin-card-heading"><div><h3 id="admin-gallery-title">Client gallery</h3><p>Photos added here appear immediately on the client Gallery page.</p></div></div>
+							<div class="admin-gallery-content">
+								<form class="admin-gallery-form" id="admin-gallery-add-form">
+									<div>
+										<label class="field-label" for="admin-gallery-title-input">Photo title</label>
+										<input id="admin-gallery-title-input" name="title" type="text" maxlength="160" placeholder="e.g. Kerabond Silk Finish" required />
+									</div>
+									<div>
+										<label class="field-label" for="admin-gallery-client-input">Client / service label</label>
+										<input id="admin-gallery-client-input" name="client_label" type="text" maxlength="120" placeholder="e.g. Maria · Rebond with Keratin" />
+									</div>
+									<div>
+										<label class="field-label" for="admin-gallery-file-input">Upload image file</label>
+										<input id="admin-gallery-file-input" name="image_file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" />
+									</div>
+									<div>
+										<label class="field-label" for="admin-gallery-url-input">Or image URL</label>
+										<input id="admin-gallery-url-input" name="image_url" type="url" maxlength="500" placeholder="https://example.com/photo.jpg" />
+									</div>
+									<div class="full">
+										<label class="field-label" for="admin-gallery-caption-input">Caption (optional)</label>
+										<input id="admin-gallery-caption-input" name="caption" type="text" maxlength="500" placeholder="Short note about the style or treatment." />
+									</div>
+									<div>
+										<button class="pill-button" id="admin-gallery-submit" type="submit">Add to gallery</button>
+									</div>
+								</form>
+								<p class="admin-report-message" id="admin-gallery-message" role="status" aria-live="polite"></p>
+								<div class="admin-gallery-grid" id="admin-gallery-list"></div>
+							</div>
+						</section>
+					</div>
+
+					<div class="admin-panel" data-admin-panel="clients" hidden>
+						<section class="admin-card" aria-labelledby="admin-client-accounts-title">
+							<div class="admin-card-heading"><div><h3 id="admin-client-accounts-title">Client accounts</h3><p>Passwords are stored securely hashed. View registered client emails and reset passwords below.</p></div></div>
+							<div class="admin-inventory-content" style="border-bottom:none">
+								<p class="admin-report-message" id="admin-client-accounts-message" role="status" aria-live="polite"></p>
+							</div>
+							<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Client</th><th>Email</th><th>Password</th><th>Joined</th><th>Actions</th></tr></thead><tbody id="admin-client-accounts"></tbody></table></div>
 						</section>
 					</div>
 
@@ -1680,10 +1961,12 @@
 			const rawHash = window.location.hash.slice(1);
 			const requestedPage = rawHash === 'admin11' ? 'admin' : (rawHash === 'admin' ? 'home' : (rawHash || 'home'));
 			const page = requestedPage;
-			const knownPages = ['home', 'services', 'stylists', 'gallery', 'about', 'booking', 'rfid', 'admin'];
+			const knownPages = ['home', 'services', 'stylists', 'gallery', 'about', 'booking', 'account', 'rfid', 'admin'];
 			const activePage = knownPages.includes(page) ? page : 'home';
 			navigation.hidden = activePage === 'admin';
 			menuToggle.hidden = activePage === 'admin';
+			const headerAccountLink = document.querySelector('#header-account-link');
+			if (headerAccountLink) headerAccountLink.hidden = activePage === 'admin';
 			if (activePage === 'admin') {
 				closeMenu();
 			}
@@ -1700,6 +1983,7 @@
 				stylists: 'Stylists',
 				about: 'About Us',
 				booking: 'Book an Appointment',
+				account: 'Client Account',
 				rfid: 'RFID Check-in',
 				admin: 'Admin Dashboard',
 				gallery: 'Gallery'
@@ -1719,6 +2003,9 @@
 				currentActivePage = activePage;
 				window.scrollTo({ top: 0, behavior: 'instant' });
 				window.dispatchEvent(new Event(activePage === 'admin' ? 'salon-admin-page' : 'salon-client-page'));
+				if (activePage === 'gallery') {
+					loadGallery();
+				}
 				if (activePage === 'rfid') {
 					startRfidLiveMonitor();
 				} else {
@@ -2526,7 +2813,313 @@
 			menuToggle.setAttribute('aria-label', isOpen ? 'Close navigation menu' : 'Open navigation menu');
 			menuToggle.textContent = isOpen ? '×' : '☰';
 		});
+
+		const STATIC_CLIENT_AUTH_KEY = 'jen_salon_static_client_auth';
+
+		function readStaticSalonDb() {
+			let db;
+			try {
+				db = JSON.parse(window.localStorage.getItem(STATIC_DB_KEY) || 'null');
+			} catch {
+				db = null;
+			}
+			if (!db || typeof db !== 'object') db = {};
+			if (!Array.isArray(db.galleryItems)) db.galleryItems = [];
+			if (!Array.isArray(db.clientAccounts)) db.clientAccounts = [];
+			if (!db.nextClientAccountId) db.nextClientAccountId = db.clientAccounts.reduce((m, c) => Math.max(m, Number(c.id || 0)), 0) + 1;
+			return db;
+		}
+
+		async function hashClientPasswordStatic(password, salt) {
+			const bytes = new TextEncoder().encode(`${salt}:${password}`);
+			if (window.crypto?.subtle?.digest) {
+				const buf = await window.crypto.subtle.digest('SHA-256', bytes);
+				return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+			}
+			let acc = 2166136261;
+			for (let i = 0; i < bytes.length; i += 1) {
+				acc ^= bytes[i];
+				acc = Math.imul(acc, 16777619);
+			}
+			return `fnv_${(acc >>> 0).toString(16)}`;
+		}
+
+		function escapeGalleryHtml(value) {
+			return String(value || '').replace(/[&<>"']/g, (ch) => ({
+				'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+			})[ch]);
+		}
+
+		let galleryItemsCache = [];
+
+		function openGalleryLightbox(item) {
+			const box = document.querySelector('#gallery-lightbox');
+			if (!box || !item) return;
+			const img = document.querySelector('#gallery-lightbox-image');
+			const label = document.querySelector('#gallery-lightbox-label');
+			const title = document.querySelector('#gallery-lightbox-title');
+			const caption = document.querySelector('#gallery-lightbox-caption');
+			img.src = item.image_url;
+			img.alt = item.title || 'Salon gallery photo';
+			label.textContent = item.client_label || '';
+			label.hidden = !item.client_label;
+			title.textContent = item.title || '';
+			caption.textContent = item.caption || '';
+			caption.hidden = !item.caption;
+			box.hidden = false;
+		}
+
+		function closeGalleryLightbox() {
+			const box = document.querySelector('#gallery-lightbox');
+			if (box) box.hidden = true;
+		}
+
+		function renderGallery(items) {
+			galleryItemsCache = Array.isArray(items) ? items : [];
+			const grid = document.querySelector('#gallery-grid');
+			if (!grid) return;
+			if (!galleryItemsCache.length) {
+				grid.innerHTML = '<div class="gallery-empty">No salon gallery photos have been added yet. Check back soon for recent client looks.</div>';
+				return;
+			}
+			grid.innerHTML = galleryItemsCache.map((item) => `
+				<button class="gallery-card" type="button" data-gallery-id="${Number(item.id)}">
+					<img class="gallery-card-media" src="${escapeGalleryHtml(item.image_url)}" alt="${escapeGalleryHtml(item.title)}" loading="lazy" />
+					<div class="gallery-card-body">
+						${item.client_label ? `<span class="gallery-label-pill">${escapeGalleryHtml(item.client_label)}</span>` : ''}
+						<h3>${escapeHtmlOrText(item.title)}</h3>
+						${item.caption ? `<p>${escapeGalleryHtml(item.caption)}</p>` : ''}
+					</div>
+				</button>
+			`).join('');
+		}
+
+		function escapeHtmlOrText(value) {
+			return escapeGalleryHtml(value);
+		}
+
+		async function loadGallery() {
+			try {
+				if (!isStaticMode) {
+					const data = await apiRequest('gallery');
+					renderGallery(data.items || []);
+					return;
+				}
+			} catch {
+				// Fall through to browser storage preview
+			}
+			const db = readStaticSalonDb();
+			renderGallery(db.galleryItems || []);
+		}
+
+		document.querySelector('#gallery-grid')?.addEventListener('click', (event) => {
+			const card = event.target.closest('[data-gallery-id]');
+			if (!card) return;
+			const item = galleryItemsCache.find((entry) => Number(entry.id) === Number(card.dataset.galleryId));
+			if (item) openGalleryLightbox(item);
+		});
+		document.querySelector('#gallery-lightbox-close')?.addEventListener('click', closeGalleryLightbox);
+		document.querySelector('#gallery-lightbox')?.addEventListener('click', (event) => {
+			if (event.target.id === 'gallery-lightbox') closeGalleryLightbox();
+		});
+		document.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape') closeGalleryLightbox();
+		});
+
+		function applyClientAccount(account) {
+			const authCard = document.querySelector('#client-auth-card');
+			const profileCard = document.querySelector('#client-profile-card');
+			const headerLink = document.querySelector('#header-account-link');
+			const quickLink = document.querySelector('#quick-account-link');
+			if (account && account.email) {
+				if (authCard) authCard.hidden = true;
+				if (profileCard) profileCard.hidden = false;
+				document.querySelector('#client-profile-name').textContent = account.full_name || '';
+				document.querySelector('#client-profile-email').textContent = account.email || '';
+				const firstName = String(account.full_name || 'Account').trim().split(/\s+/)[0];
+				if (headerLink) headerLink.textContent = firstName;
+				if (quickLink) quickLink.textContent = `Account (${firstName})`;
+				const bookingNameInput = document.querySelector('#client-name');
+				const homeNameInput = document.querySelector('#home-client-name');
+				if (bookingNameInput && !bookingNameInput.value.trim()) bookingNameInput.value = account.full_name;
+				if (homeNameInput && !homeNameInput.value.trim()) homeNameInput.value = account.full_name;
+			} else {
+				if (authCard) authCard.hidden = false;
+				if (profileCard) profileCard.hidden = true;
+				if (headerLink) headerLink.textContent = 'Sign in';
+				if (quickLink) quickLink.textContent = 'Client Account';
+			}
+		}
+
+		async function loadClientSession() {
+			try {
+				if (!isStaticMode) {
+					const data = await apiRequest('client/session');
+					applyClientAccount(data.authenticated ? data.account : null);
+					return;
+				}
+			} catch {
+				// Fall through to static preview
+			}
+			const savedId = Number(window.sessionStorage.getItem(STATIC_CLIENT_AUTH_KEY) || 0);
+			if (!savedId) {
+				applyClientAccount(null);
+				return;
+			}
+			const db = readStaticSalonDb();
+			const account = db.clientAccounts.find((item) => Number(item.id) === savedId && item.is_active !== false);
+			applyClientAccount(account ? { id: account.id, full_name: account.full_name, email: account.email } : null);
+		}
+
+		function setClientAuthMode(mode) {
+			const isRegister = mode === 'register';
+			document.querySelector('#client-mode-login')?.classList.toggle('active', !isRegister);
+			document.querySelector('#client-mode-register')?.classList.toggle('active', isRegister);
+			document.querySelector('#client-mode-login')?.setAttribute('aria-selected', String(!isRegister));
+			document.querySelector('#client-mode-register')?.setAttribute('aria-selected', String(isRegister));
+			const loginForm = document.querySelector('#client-login-form');
+			const registerForm = document.querySelector('#client-register-form');
+			if (loginForm) loginForm.hidden = isRegister;
+			if (registerForm) registerForm.hidden = !isRegister;
+			const msg = document.querySelector('#client-auth-message');
+			if (msg) msg.textContent = '';
+		}
+
+		document.querySelector('#client-mode-login')?.addEventListener('click', () => setClientAuthMode('login'));
+		document.querySelector('#client-mode-register')?.addEventListener('click', () => setClientAuthMode('register'));
+
+		document.querySelector('#client-register-form')?.addEventListener('submit', async (event) => {
+			event.preventDefault();
+			const form = event.currentTarget;
+			const formData = new FormData(form);
+			const msg = document.querySelector('#client-auth-message');
+			const submitBtn = form.querySelector('button[type="submit"]');
+			const fullName = String(formData.get('full_name') || '').trim();
+			const email = String(formData.get('email') || '').trim().toLowerCase();
+			const password = String(formData.get('password') || '');
+			submitBtn.disabled = true;
+			msg.textContent = 'Creating account…';
+			try {
+				if (!isStaticMode) {
+					try {
+						const res = await apiRequest('client/register', {
+							method: 'POST',
+							body: JSON.stringify({ full_name: fullName, email, password })
+						});
+						form.reset();
+						msg.textContent = '';
+						applyClientAccount(res.account);
+						showToast(res.message || 'Account created.');
+						return;
+					} catch (apiError) {
+						if (!String(apiError.message || '').includes('unavailable')) {
+							throw apiError;
+						}
+						isStaticMode = true;
+					}
+				}
+				if (fullName.length < 2 || fullName.length > 120) throw new Error('Enter your full name (2 to 120 characters).');
+				if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.');
+				if (password.length < 8) throw new Error('Password must be at least 8 characters.');
+				const db = readStaticSalonDb();
+				if (db.clientAccounts.some((c) => String(c.email || '').toLowerCase() === email)) {
+					throw new Error('An account with that email already exists.');
+				}
+				const salt = Math.random().toString(36).slice(2, 12);
+				const hash = await hashClientPasswordStatic(password, salt);
+				const account = {
+					id: db.nextClientAccountId++,
+					full_name: fullName,
+					email,
+					password_salt: salt,
+					password_hash: hash,
+					is_active: true,
+					created_at: new Date().toISOString()
+				};
+				db.clientAccounts.unshift(account);
+				window.localStorage.setItem(STATIC_DB_KEY, JSON.stringify(db));
+				window.sessionStorage.setItem(STATIC_CLIENT_AUTH_KEY, String(account.id));
+				form.reset();
+				msg.textContent = '';
+				applyClientAccount(account);
+				showToast('Account created and signed in.');
+			} catch (error) {
+				msg.textContent = error.message;
+			} finally {
+				submitBtn.disabled = false;
+			}
+		});
+
+		document.querySelector('#client-login-form')?.addEventListener('submit', async (event) => {
+			event.preventDefault();
+			const form = event.currentTarget;
+			const formData = new FormData(form);
+			const msg = document.querySelector('#client-auth-message');
+			const submitBtn = form.querySelector('button[type="submit"]');
+			const email = String(formData.get('email') || '').trim().toLowerCase();
+			const password = String(formData.get('password') || '');
+			submitBtn.disabled = true;
+			msg.textContent = 'Signing in…';
+			try {
+				if (!isStaticMode) {
+					try {
+						const res = await apiRequest('client/login', {
+							method: 'POST',
+							body: JSON.stringify({ email, password })
+						});
+						form.reset();
+						msg.textContent = '';
+						applyClientAccount(res.account);
+						showToast('Signed in.');
+						return;
+					} catch (apiError) {
+						if (!String(apiError.message || '').includes('unavailable')) {
+							throw apiError;
+						}
+						isStaticMode = true;
+					}
+				}
+				const db = readStaticSalonDb();
+				const account = db.clientAccounts.find((c) => String(c.email || '').toLowerCase() === email && c.is_active !== false);
+				if (!account) throw new Error('Invalid email or password.');
+				const expectedHash = await hashClientPasswordStatic(password, account.password_salt || '');
+				if (expectedHash !== account.password_hash) throw new Error('Invalid email or password.');
+				window.sessionStorage.setItem(STATIC_CLIENT_AUTH_KEY, String(account.id));
+				form.reset();
+				msg.textContent = '';
+				applyClientAccount(account);
+				showToast('Signed in.');
+			} catch (error) {
+				msg.textContent = error.message;
+			} finally {
+				submitBtn.disabled = false;
+			}
+		});
+
+		document.querySelector('#client-logout-button')?.addEventListener('click', async () => {
+			try {
+				if (!isStaticMode) {
+					await apiRequest('client/logout', { method: 'POST', body: '{}' });
+				}
+			} catch {
+				// Always sign out locally as well
+			}
+			window.sessionStorage.removeItem(STATIC_CLIENT_AUTH_KEY);
+			applyClientAccount(null);
+			showToast('Signed out.');
+		});
+
+		if (typeof BroadcastChannel === 'function') {
+			new BroadcastChannel('jen-salon-bookings').addEventListener('message', (event) => {
+				if (event?.data?.type === 'gallery-updated') loadGallery();
+			});
+		}
+		window.addEventListener('storage', (event) => {
+			if (event.key === STATIC_DB_KEY) loadGallery();
+		});
+		loadGallery();
+		loadClientSession();
 	</script>
-	<script src="api/admin-dashboard.js?v=15"></script>
+	<script src="api/admin-dashboard.js?v=16"></script>
 </body>
 </html>

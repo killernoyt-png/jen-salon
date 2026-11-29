@@ -5,3 +5,7 @@ api/private-reports/*
 # OS / editor files
 .DS_Store
 Thumbs.db
+
+# Uploaded gallery images (keep directory protection .htaccess)
+uploads/gallery/*
+!uploads/gallery/.htaccess

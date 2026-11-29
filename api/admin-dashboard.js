@@ -25,7 +25,7 @@
 	const STATIC_DB_KEY = 'jen_salon_static_db_v1';
 	const STATIC_AUTH_KEY = 'jen_salon_static_admin_auth';
 	const ADMIN_TAB_KEY = 'jen_salon_admin_tab';
-	const ADMIN_TABS = ['overview', 'bookings', 'reports', 'inventory', 'rfid', 'password'];
+	const ADMIN_TABS = ['overview', 'bookings', 'gallery', 'clients', 'reports', 'inventory', 'rfid', 'password'];
 	let activeAdminTab = 'overview';
 
 	function setAdminTab(tabName) {
@@ -73,10 +73,66 @@
 		if (!Array.isArray(db.clients)) db.clients = [];
 		if (!Array.isArray(db.scans)) db.scans = [];
 		if (!Array.isArray(db.reports)) db.reports = [];
+		if (!Array.isArray(db.galleryItems)) db.galleryItems = [];
+		if (!Array.isArray(db.clientAccounts)) db.clientAccounts = [];
 		if (!db.nextBookingId) db.nextBookingId = db.bookings.reduce((m, b) => Math.max(m, Number(b.id || 0)), 0) + 1;
 		if (!db.nextProductId) db.nextProductId = db.products.reduce((m, p) => Math.max(m, Number(p.id || 0)), 0) + 1;
 		if (!db.nextClientId) db.nextClientId = db.clients.reduce((m, c) => Math.max(m, Number(c.id || 0)), 0) + 1;
+		if (!db.nextGalleryId) db.nextGalleryId = db.galleryItems.reduce((m, g) => Math.max(m, Number(g.id || 0)), 0) + 1;
+		if (!db.nextClientAccountId) db.nextClientAccountId = db.clientAccounts.reduce((m, c) => Math.max(m, Number(c.id || 0)), 0) + 1;
 		return db;
+	}
+
+	async function hashClientPasswordStatic(password, salt) {
+		const bytes = new TextEncoder().encode(`${salt}:${password}`);
+		if (window.crypto?.subtle?.digest) {
+			const buf = await window.crypto.subtle.digest('SHA-256', bytes);
+			return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+		}
+		let acc = 2166136261;
+		for (let i = 0; i < bytes.length; i += 1) {
+			acc ^= bytes[i];
+			acc = Math.imul(acc, 16777619);
+		}
+		return `fnv_${(acc >>> 0).toString(16)}`;
+	}
+
+	function fileToCompactDataUrl(file) {
+		return new Promise((resolve, reject) => {
+			if (!(file instanceof File)) {
+				reject(new Error('Choose a valid image file.'));
+				return;
+			}
+			const reader = new FileReader();
+			reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+			reader.onload = () => {
+				const rawUrl = String(reader.result || '');
+				const img = new Image();
+				img.onload = () => {
+					try {
+						const maxDim = 960;
+						const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+						const w = Math.max(1, Math.round((img.width || 1) * scale));
+						const h = Math.max(1, Math.round((img.height || 1) * scale));
+						const canvas = document.createElement('canvas');
+						canvas.width = w;
+						canvas.height = h;
+						const ctx = canvas.getContext('2d');
+						if (!ctx) {
+							resolve(rawUrl);
+							return;
+						}
+						ctx.drawImage(img, 0, 0, w, h);
+						resolve(canvas.toDataURL('image/jpeg', 0.8));
+					} catch {
+						resolve(rawUrl);
+					}
+				};
+				img.onerror = () => reject(new Error('The selected file is not a supported image.'));
+				img.src = rawUrl;
+			};
+			reader.readAsDataURL(file);
+		});
 	}
 
 	function saveStaticDb(db) {
@@ -115,7 +171,7 @@
 		};
 	}
 
-	function staticApiRequest(route, options = {}) {
+	async function staticApiRequest(route, options = {}) {
 		const db = loadStaticDb();
 		let body = {};
 		if (options.body && !(options.body instanceof FormData)) {
@@ -265,6 +321,83 @@
 			db.clients = db.clients.filter((c) => Number(c.id) !== Number(body.id));
 			saveStaticDb(db);
 			return { message: 'Client card removed.' };
+		}
+		if (route === 'gallery') {
+			return { items: db.galleryItems };
+		}
+		if (route === 'admin/gallery') {
+			let title = '';
+			let clientLabel = '';
+			let caption = '';
+			let imageUrl = '';
+			if (options.body instanceof FormData) {
+				title = String(options.body.get('title') || '').trim();
+				clientLabel = String(options.body.get('client_label') || '').trim();
+				caption = String(options.body.get('caption') || '').trim();
+				const file = options.body.get('image_file');
+				if (file instanceof File && file.size > 0) {
+					imageUrl = await fileToCompactDataUrl(file);
+				} else {
+					imageUrl = String(options.body.get('image_url') || '').trim();
+				}
+			} else {
+				title = String(body.title || '').trim();
+				clientLabel = String(body.client_label || '').trim();
+				caption = String(body.caption || '').trim();
+				imageUrl = String(body.image_url || '').trim();
+			}
+			if (!title || title.length > 160) throw new Error('Enter a photo title (1 to 160 characters).');
+			if (clientLabel.length > 120) throw new Error('Client / service label must be 120 characters or fewer.');
+			if (caption.length > 500) throw new Error('Caption must be 500 characters or fewer.');
+			if (!imageUrl || (!/^https?:\/\/.{4,490}$/i.test(imageUrl) && !imageUrl.startsWith('data:image/'))) {
+				throw new Error('Upload an image file or enter a valid http(s) image URL.');
+			}
+			const item = {
+				id: db.nextGalleryId++,
+				title,
+				client_label: clientLabel,
+				caption,
+				image_url: imageUrl,
+				created_at: new Date().toISOString()
+			};
+			db.galleryItems.unshift(item);
+			saveStaticDb(db);
+			if (bookingChannel) bookingChannel.postMessage({ type: 'gallery-updated' });
+			return { message: 'Gallery photo added.', item };
+		}
+		if (route === 'admin/gallery/delete') {
+			const before = db.galleryItems.length;
+			db.galleryItems = db.galleryItems.filter((g) => Number(g.id) !== Number(body.id));
+			if (db.galleryItems.length === before) throw new Error('Gallery photo not found.');
+			saveStaticDb(db);
+			if (bookingChannel) bookingChannel.postMessage({ type: 'gallery-updated' });
+			return { message: 'Gallery photo removed.' };
+		}
+		if (route === 'admin/client-accounts') {
+			return {
+				accounts: db.clientAccounts.map(({ password_hash, password_salt, ...rest }) => rest)
+			};
+		}
+		if (route === 'admin/client-accounts/password') {
+			const account = db.clientAccounts.find((c) => Number(c.id) === Number(body.id));
+			if (!account) throw new Error('Client account not found.');
+			const nextPw = String(body.new_password || '');
+			if (nextPw.length < 8 || nextPw.length > 128) {
+				throw new Error('New password must be at least 8 characters.');
+			}
+			const salt = Math.random().toString(36).slice(2, 12);
+			account.password_salt = salt;
+			account.password_hash = await hashClientPasswordStatic(nextPw, salt);
+			account.updated_at = new Date().toISOString();
+			saveStaticDb(db);
+			return { message: 'Client password reset.' };
+		}
+		if (route === 'admin/client-accounts/delete') {
+			const before = db.clientAccounts.length;
+			db.clientAccounts = db.clientAccounts.filter((c) => Number(c.id) !== Number(body.id));
+			if (db.clientAccounts.length === before) throw new Error('Client account not found.');
+			saveStaticDb(db);
+			return { message: 'Client account deleted.' };
 		}
 		if (route === 'admin/password') {
 			if (String(body.current_password || '') !== db.adminPassword) {
@@ -1044,16 +1177,141 @@
 		}
 	}
 
+	function renderGallery(items) {
+		const container = document.querySelector('#admin-gallery-list');
+		if (!container) return;
+		const list = Array.isArray(items) ? items : [];
+		if (!list.length) {
+			container.innerHTML = '<div class="admin-empty" style="grid-column:1/-1;padding:14px 4px">No gallery photos added yet. Upload an image or paste an image URL above.</div>';
+			return;
+		}
+		container.innerHTML = list.map((item) => {
+			const dateText = item.created_at ? new Date(item.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+			return `<article class="admin-gallery-item" data-gallery-id="${Number(item.id)}">
+				<img class="admin-gallery-thumb" src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.title)}" loading="lazy" />
+				<div class="admin-gallery-meta">
+					${item.client_label ? `<span class="gallery-label-pill">${escapeHtml(item.client_label)}</span>` : ''}
+					<strong>${escapeHtml(item.title)}</strong>
+					${item.caption ? `<p>${escapeHtml(item.caption)}</p>` : ''}
+					<div class="admin-gallery-footer">
+						<span style="color:var(--muted);font-size:11px">${escapeHtml(dateText)}</span>
+						<button class="admin-secondary-button admin-gallery-delete" type="button">Delete</button>
+					</div>
+				</div>
+			</article>`;
+		}).join('');
+		container.querySelectorAll('.admin-gallery-delete').forEach((button) => {
+			button.addEventListener('click', async () => {
+				const card = button.closest('[data-gallery-id]');
+				const message = document.querySelector('#admin-gallery-message');
+				if (!card || !window.confirm('Delete this photo from the client Gallery?')) return;
+				button.disabled = true;
+				try {
+					const res = await request('admin/gallery/delete', {
+						method: 'POST',
+						body: JSON.stringify({ id: Number(card.dataset.galleryId) })
+					});
+					if (message) message.textContent = res.message;
+					if (bookingChannel) bookingChannel.postMessage({ type: 'gallery-updated' });
+					await loadDashboard();
+				} catch (error) {
+					if (message) message.textContent = `Delete failed: ${error.message}`;
+				} finally {
+					button.disabled = false;
+				}
+			});
+		});
+	}
+
+	function renderClientAccounts(accounts) {
+		const list = Array.isArray(accounts) ? accounts : [];
+		const badge = document.querySelector('#admin-clients-badge');
+		if (badge) {
+			badge.textContent = String(list.length);
+			badge.hidden = list.length === 0;
+		}
+		const body = document.querySelector('#admin-client-accounts');
+		if (!body) return;
+		if (!list.length) {
+			body.innerHTML = '<tr><td class="admin-empty" colspan="5">No client accounts have signed up yet.</td></tr>';
+			return;
+		}
+		body.innerHTML = list.map((account) => {
+			const joined = account.created_at ? new Date(account.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+			return `<tr data-client-account-id="${Number(account.id)}">
+				<td><strong>${escapeHtml(account.full_name)}</strong></td>
+				<td>${escapeHtml(account.email)}</td>
+				<td><span class="admin-tag recognized">Protected (hashed)</span></td>
+				<td>${escapeHtml(joined)}</td>
+				<td>
+					<div class="admin-client-reset-group">
+						<input class="client-reset-password" type="password" minlength="8" maxlength="128" placeholder="New password (8+ chars)" aria-label="New password for ${escapeHtml(account.email)}" />
+						<button class="admin-secondary-button client-reset-btn" type="button">Reset password</button>
+						<button class="admin-secondary-button client-account-delete" type="button">Delete</button>
+					</div>
+				</td>
+			</tr>`;
+		}).join('');
+		const message = document.querySelector('#admin-client-accounts-message');
+		body.querySelectorAll('.client-reset-btn').forEach((button) => {
+			button.addEventListener('click', async () => {
+				const row = button.closest('tr');
+				const input = row.querySelector('.client-reset-password');
+				const newPassword = String(input?.value || '');
+				if (newPassword.length < 8) {
+					if (message) message.textContent = 'Enter a new password with at least 8 characters.';
+					input?.focus();
+					return;
+				}
+				button.disabled = true;
+				try {
+					const res = await request('admin/client-accounts/password', {
+						method: 'POST',
+						body: JSON.stringify({ id: Number(row.dataset.clientAccountId), new_password: newPassword })
+					});
+					if (input) input.value = '';
+					if (message) message.textContent = `${res.message} (${row.querySelector('td strong')?.textContent || 'client'})`;
+				} catch (error) {
+					if (message) message.textContent = `Password reset failed: ${error.message}`;
+				} finally {
+					button.disabled = false;
+				}
+			});
+		});
+		body.querySelectorAll('.client-account-delete').forEach((button) => {
+			button.addEventListener('click', async () => {
+				const row = button.closest('tr');
+				const label = row.querySelector('td strong')?.textContent || 'this client account';
+				if (!window.confirm(`Delete client account for ${label}?`)) return;
+				button.disabled = true;
+				try {
+					const res = await request('admin/client-accounts/delete', {
+						method: 'POST',
+						body: JSON.stringify({ id: Number(row.dataset.clientAccountId) })
+					});
+					if (message) message.textContent = res.message;
+					await loadDashboard();
+				} catch (error) {
+					if (message) message.textContent = `Delete failed: ${error.message}`;
+				} finally {
+					button.disabled = false;
+				}
+			});
+		});
+	}
+
 	async function loadDashboard() {
 		if (refreshing || !isAdminPage() || dashboardView.classList.contains('admin-hidden')) return;
 		refreshing = true;
 		try {
-			const [summary, bookingData, productData, reportList, rfidData] = await Promise.all([
+			const [summary, bookingData, productData, reportList, rfidData, galleryData, clientAccountData] = await Promise.all([
 				request('admin/summary'),
 				request('admin/bookings'),
 				request('admin/products'),
 				request('admin/reports'),
-				request('admin/rfid')
+				request('admin/rfid'),
+				request('gallery'),
+				request('admin/client-accounts')
 			]);
 			reportData = summary;
 			['#admin-report-excel', '#admin-report-word', '#admin-report-pdf'].forEach((selector) => {
@@ -1064,6 +1322,8 @@
 			renderProducts(productData.products);
 			renderReports(reportList.reports);
 			renderRfidPanel(rfidData);
+			renderGallery(galleryData.items || []);
+			renderClientAccounts(clientAccountData.accounts || []);
 			document.querySelector('#admin-last-updated').textContent = '';
 		} catch (error) {
 			document.querySelector('#admin-last-updated').textContent = `Could not refresh salon data: ${error.message}`;
@@ -1203,6 +1463,49 @@
 			await loadDashboard();
 		} catch (error) {
 			message.textContent = `Could not add product: ${error.message}`;
+		} finally {
+			button.disabled = false;
+		}
+	});
+	document.querySelector('#admin-gallery-add-form')?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		const form = event.currentTarget;
+		const titleInput = document.querySelector('#admin-gallery-title-input');
+		const labelInput = document.querySelector('#admin-gallery-client-input');
+		const fileInput = document.querySelector('#admin-gallery-file-input');
+		const urlInput = document.querySelector('#admin-gallery-url-input');
+		const captionInput = document.querySelector('#admin-gallery-caption-input');
+		const button = document.querySelector('#admin-gallery-submit');
+		const message = document.querySelector('#admin-gallery-message');
+		const file = fileInput?.files?.[0] || null;
+		button.disabled = true;
+		message.textContent = 'Adding photo to gallery…';
+		try {
+			let result;
+			if (file) {
+				const formData = new FormData();
+				formData.append('title', titleInput?.value || '');
+				formData.append('client_label', labelInput?.value || '');
+				formData.append('caption', captionInput?.value || '');
+				formData.append('image_file', file);
+				result = await request('admin/gallery', { method: 'POST', body: formData });
+			} else {
+				result = await request('admin/gallery', {
+					method: 'POST',
+					body: JSON.stringify({
+						title: titleInput?.value || '',
+						client_label: labelInput?.value || '',
+						caption: captionInput?.value || '',
+						image_url: urlInput?.value || ''
+					})
+				});
+			}
+			form.reset();
+			message.textContent = `${result.message} (${result.item.title})`;
+			if (bookingChannel) bookingChannel.postMessage({ type: 'gallery-updated' });
+			await loadDashboard();
+		} catch (error) {
+			message.textContent = `Could not add photo: ${error.message}`;
 		} finally {
 			button.disabled = false;
 		}

@@ -121,6 +121,30 @@ CREATE TABLE IF NOT EXISTS rfid_scans (
   CONSTRAINT fk_rfid_scans_client FOREIGN KEY (client_id) REFERENCES clients (id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS gallery_items (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  title VARCHAR(160) NOT NULL,
+  client_label VARCHAR(120) NOT NULL DEFAULT '',
+  caption VARCHAR(500) NOT NULL DEFAULT '',
+  image_url VARCHAR(500) NOT NULL,
+  stored_file VARCHAR(120) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_gallery_created (created_at, id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS client_accounts (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  full_name VARCHAR(120) NOT NULL,
+  email VARCHAR(190) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_client_accounts_email (email)
+) ENGINE=InnoDB;
+
 INSERT IGNORE INTO admins (username, password_hash)
 VALUES ('admin', '$2y$10$MPzdGJAtsHmNP1Ya4ApdROvgQVc25cGuUQ.aNvZBJ383RynuAojV6');
 

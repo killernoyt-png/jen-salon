@@ -66,6 +66,50 @@ function ensureBookingPaymentMethodColumn(PDO $pdo): void
     }
 }
 
+function ensureGalleryTable(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS gallery_items (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            title VARCHAR(160) NOT NULL,
+            client_label VARCHAR(120) NOT NULL DEFAULT '',
+            caption VARCHAR(500) NOT NULL DEFAULT '',
+            image_url VARCHAR(500) NOT NULL,
+            stored_file VARCHAR(120) NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_gallery_created (created_at, id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+}
+
+function ensureClientAccountsTable(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS client_accounts (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            full_name VARCHAR(120) NOT NULL,
+            email VARCHAR(190) NOT NULL,
+            password_hash VARCHAR(255) NOT NULL,
+            is_active TINYINT(1) NOT NULL DEFAULT 1,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_client_accounts_email (email)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+}
+
 function requireMethod(string $expected): void
 {
     if ($_SERVER['REQUEST_METHOD'] !== $expected) {
@@ -1040,6 +1084,287 @@ try {
             respond(404, ['error' => 'RFID client not found.']);
         }
         respond(200, ['message' => 'RFID client removed.']);
+    }
+
+    if ($route === 'gallery' && $method === 'GET') {
+        ensureGalleryTable($pdo);
+        $items = $pdo->query(
+            'SELECT id, title, client_label, caption, image_url, created_at
+             FROM gallery_items ORDER BY created_at DESC, id DESC'
+        )->fetchAll();
+        foreach ($items as &$item) {
+            $item['id'] = (int) $item['id'];
+        }
+        unset($item);
+        respond(200, ['items' => $items]);
+    }
+
+    if ($route === 'admin/gallery' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        ensureGalleryTable($pdo);
+
+        $contentType = $_SERVER['CONTENT_TYPE'] ?? '';
+        $isMultipart = is_string($contentType) && str_contains(strtolower($contentType), 'multipart/form-data');
+        $input = $isMultipart ? $_POST : requestData();
+
+        $title = trim((string) ($input['title'] ?? ''));
+        $clientLabel = trim((string) ($input['client_label'] ?? ''));
+        $caption = trim((string) ($input['caption'] ?? ''));
+        if (mb_strlen($title, 'UTF-8') < 1 || mb_strlen($title, 'UTF-8') > 160) {
+            respond(422, ['error' => 'Enter a photo title (1 to 160 characters).']);
+        }
+        if (mb_strlen($clientLabel, 'UTF-8') > 120) {
+            respond(422, ['error' => 'Client / service label must be 120 characters or fewer.']);
+        }
+        if (mb_strlen($caption, 'UTF-8') > 500) {
+            respond(422, ['error' => 'Caption must be 500 characters or fewer.']);
+        }
+
+        $storedFile = null;
+        $imageUrl = '';
+        $uploadedFile = $_FILES['image_file'] ?? null;
+        if (is_array($uploadedFile) && ($uploadedFile['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            if (($uploadedFile['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                respond(422, ['error' => 'Image upload failed. Please try another image.']);
+            }
+            $tmpPath = (string) ($uploadedFile['tmp_name'] ?? '');
+            $fileSize = (int) ($uploadedFile['size'] ?? 0);
+            if ($tmpPath === '' || !is_uploaded_file($tmpPath) || $fileSize <= 0 || $fileSize > 5 * 1024 * 1024) {
+                respond(422, ['error' => 'Image file must be under 5 MB.']);
+            }
+            $header = file_get_contents($tmpPath, false, null, 0, 16);
+            $ext = null;
+            if (is_string($header)) {
+                if (str_starts_with($header, "\xFF\xD8\xFF")) {
+                    $ext = 'jpg';
+                } elseif (str_starts_with($header, "\x89PNG\r\n\x1A\n")) {
+                    $ext = 'png';
+                } elseif (str_starts_with($header, 'GIF87a') || str_starts_with($header, 'GIF89a')) {
+                    $ext = 'gif';
+                } elseif (strlen($header) >= 12 && substr($header, 0, 4) === 'RIFF' && substr($header, 8, 4) === 'WEBP') {
+                    $ext = 'webp';
+                }
+            }
+            if ($ext === null) {
+                respond(415, ['error' => 'Upload a valid JPG, PNG, WebP, or GIF image.']);
+            }
+            $galleryDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'gallery';
+            if (!is_dir($galleryDir) && !mkdir($galleryDir, 0755, true) && !is_dir($galleryDir)) {
+                respond(500, ['error' => 'Gallery upload folder could not be created.']);
+            }
+            $storedFile = bin2hex(random_bytes(16)) . '.' . $ext;
+            $targetPath = $galleryDir . DIRECTORY_SEPARATOR . $storedFile;
+            if (!move_uploaded_file($tmpPath, $targetPath)) {
+                respond(500, ['error' => 'Could not save the uploaded image file.']);
+            }
+            $imageUrl = 'uploads/gallery/' . $storedFile;
+        } else {
+            $imageUrl = trim((string) ($input['image_url'] ?? ''));
+            if (!preg_match('/^https?:\/\/.{4,490}$/i', $imageUrl)) {
+                respond(422, ['error' => 'Upload an image file or enter a valid http(s) image URL.']);
+            }
+        }
+
+        $insert = $pdo->prepare(
+            'INSERT INTO gallery_items (title, client_label, caption, image_url, stored_file) VALUES (?, ?, ?, ?, ?)'
+        );
+        $insert->execute([$title, $clientLabel, $caption, $imageUrl, $storedFile]);
+        $itemId = (int) $pdo->lastInsertId();
+        respond(201, [
+            'message' => 'Gallery photo added.',
+            'item' => [
+                'id' => $itemId,
+                'title' => $title,
+                'client_label' => $clientLabel,
+                'caption' => $caption,
+                'image_url' => $imageUrl,
+                'created_at' => date('Y-m-d H:i:s'),
+            ],
+        ]);
+    }
+
+    if ($route === 'admin/gallery/delete' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        ensureGalleryTable($pdo);
+        $data = requestData();
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$id) {
+            respond(422, ['error' => 'Choose a valid gallery photo to delete.']);
+        }
+        $select = $pdo->prepare('SELECT stored_file FROM gallery_items WHERE id = ?');
+        $select->execute([$id]);
+        $row = $select->fetch();
+        if (!$row) {
+            respond(404, ['error' => 'Gallery photo not found.']);
+        }
+        $delete = $pdo->prepare('DELETE FROM gallery_items WHERE id = ?');
+        $delete->execute([$id]);
+        $storedFile = trim((string) ($row['stored_file'] ?? ''));
+        if ($storedFile !== '') {
+            $filePath = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'gallery' . DIRECTORY_SEPARATOR . basename($storedFile);
+            if (is_file($filePath)) {
+                @unlink($filePath);
+            }
+        }
+        respond(200, ['message' => 'Gallery photo removed.']);
+    }
+
+    if ($route === 'client/session' && $method === 'GET') {
+        ensureClientAccountsTable($pdo);
+        $accountId = (int) ($_SESSION['client_account_id'] ?? 0);
+        if ($accountId <= 0) {
+            respond(200, ['authenticated' => false, 'account' => null]);
+        }
+        $stmt = $pdo->prepare('SELECT id, full_name, email, created_at FROM client_accounts WHERE id = ? AND is_active = 1');
+        $stmt->execute([$accountId]);
+        $account = $stmt->fetch();
+        if (!$account) {
+            unset($_SESSION['client_account_id']);
+            respond(200, ['authenticated' => false, 'account' => null]);
+        }
+        $account['id'] = (int) $account['id'];
+        respond(200, ['authenticated' => true, 'account' => $account]);
+    }
+
+    if ($route === 'client/register' && $method === 'POST') {
+        ensureClientAccountsTable($pdo);
+        $data = requestData();
+        $fullName = trim((string) ($data['full_name'] ?? ''));
+        $email = strtolower(trim((string) ($data['email'] ?? '')));
+        $password = (string) ($data['password'] ?? '');
+        if (mb_strlen($fullName, 'UTF-8') < 2 || mb_strlen($fullName, 'UTF-8') > 120) {
+            respond(422, ['error' => 'Enter your full name (2 to 120 characters).']);
+        }
+        if ($email === '' || strlen($email) > 190 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            respond(422, ['error' => 'Enter a valid email address.']);
+        }
+        if (strlen($password) < 8 || strlen($password) > 128) {
+            respond(422, ['error' => 'Password must be at least 8 characters.']);
+        }
+
+        $exists = $pdo->prepare('SELECT id FROM client_accounts WHERE email = ?');
+        $exists->execute([$email]);
+        if ($exists->fetch()) {
+            respond(409, ['error' => 'An account with that email already exists.']);
+        }
+        $hash = password_hash($password, PASSWORD_DEFAULT);
+        try {
+            $insert = $pdo->prepare(
+                'INSERT INTO client_accounts (full_name, email, password_hash, is_active) VALUES (?, ?, ?, 1)'
+            );
+            $insert->execute([$fullName, $email, $hash]);
+            $accountId = (int) $pdo->lastInsertId();
+        } catch (PDOException $error) {
+            if ($error->getCode() === '23000') {
+                respond(409, ['error' => 'An account with that email already exists.']);
+            }
+            throw $error;
+        }
+        $_SESSION['client_account_id'] = $accountId;
+        respond(201, [
+            'authenticated' => true,
+            'message' => 'Account created and signed in.',
+            'account' => [
+                'id' => $accountId,
+                'full_name' => $fullName,
+                'email' => $email,
+                'created_at' => date('Y-m-d H:i:s'),
+            ],
+        ]);
+    }
+
+    if ($route === 'client/login' && $method === 'POST') {
+        ensureClientAccountsTable($pdo);
+        $data = requestData();
+        $email = strtolower(trim((string) ($data['email'] ?? '')));
+        $password = (string) ($data['password'] ?? '');
+        if ($email === '' || $password === '') {
+            respond(422, ['error' => 'Enter your email and password.']);
+        }
+        $stmt = $pdo->prepare(
+            'SELECT id, full_name, email, password_hash, created_at FROM client_accounts WHERE email = ? AND is_active = 1'
+        );
+        $stmt->execute([$email]);
+        $row = $stmt->fetch();
+        if (!$row || !password_verify($password, $row['password_hash'])) {
+            respond(401, ['error' => 'Invalid email or password.']);
+        }
+        $_SESSION['client_account_id'] = (int) $row['id'];
+        respond(200, [
+            'authenticated' => true,
+            'message' => 'Signed in.',
+            'account' => [
+                'id' => (int) $row['id'],
+                'full_name' => $row['full_name'],
+                'email' => $row['email'],
+                'created_at' => $row['created_at'],
+            ],
+        ]);
+    }
+
+    if ($route === 'client/logout' && $method === 'POST') {
+        unset($_SESSION['client_account_id']);
+        respond(200, ['authenticated' => false, 'account' => null]);
+    }
+
+    if ($route === 'admin/client-accounts' && $method === 'GET') {
+        requireAdmin();
+        ensureClientAccountsTable($pdo);
+        $accounts = $pdo->query(
+            'SELECT id, full_name, email, is_active, created_at, updated_at
+             FROM client_accounts ORDER BY created_at DESC, id DESC'
+        )->fetchAll();
+        foreach ($accounts as &$account) {
+            $account['id'] = (int) $account['id'];
+            $account['is_active'] = (bool) $account['is_active'];
+        }
+        unset($account);
+        respond(200, ['accounts' => $accounts]);
+    }
+
+    if ($route === 'admin/client-accounts/password' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        ensureClientAccountsTable($pdo);
+        $data = requestData();
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        $newPassword = (string) ($data['new_password'] ?? '');
+        if (!$id) {
+            respond(422, ['error' => 'Choose a valid client account.']);
+        }
+        if (strlen($newPassword) < 8 || strlen($newPassword) > 128) {
+            respond(422, ['error' => 'New password must be at least 8 characters.']);
+        }
+        $hash = password_hash($newPassword, PASSWORD_DEFAULT);
+        $update = $pdo->prepare('UPDATE client_accounts SET password_hash = ? WHERE id = ?');
+        $update->execute([$hash, $id]);
+        if ($update->rowCount() === 0) {
+            $exists = $pdo->prepare('SELECT id FROM client_accounts WHERE id = ?');
+            $exists->execute([$id]);
+            if (!$exists->fetch()) {
+                respond(404, ['error' => 'Client account not found.']);
+            }
+        }
+        respond(200, ['message' => 'Client password reset.']);
+    }
+
+    if ($route === 'admin/client-accounts/delete' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        ensureClientAccountsTable($pdo);
+        $data = requestData();
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$id) {
+            respond(422, ['error' => 'Choose a valid client account to delete.']);
+        }
+        $delete = $pdo->prepare('DELETE FROM client_accounts WHERE id = ?');
+        $delete->execute([$id]);
+        if ($delete->rowCount() === 0) {
+            respond(404, ['error' => 'Client account not found.']);
+        }
+        respond(200, ['message' => 'Client account deleted.']);
     }
 
     if ($route === 'rfid/scan' && $method === 'POST') {
