@@ -1,0 +1,4 @@
+RewriteEngine On
+RewriteCond %{REQUEST_URI} ^(.*)/admin/$ [NC]
+RewriteRule ^admin/$ %1/admin [R=302,L]
+RewriteRule ^admin$ client-dashboard.html [NC,L]

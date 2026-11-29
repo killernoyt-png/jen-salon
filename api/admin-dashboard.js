@@ -1,0 +1,950 @@
+(() => {
+	'use strict';
+
+	const apiUrl = (route) => `api/index.php?route=${encodeURIComponent(route)}`;
+	const loginView = document.querySelector('#admin-login-view');
+	const dashboardView = document.querySelector('#admin-dashboard-view');
+	const loginForm = document.querySelector('#admin-login-form');
+	const loginMessage = document.querySelector('#admin-login-message');
+	const passwordForm = document.querySelector('#admin-password-form');
+	let csrfToken = '';
+	let refreshTimer;
+	let clockTimer;
+	let refreshing = false;
+	let reportData = null;
+	let pendingImportId = null;
+	let latestScannedUid = '';
+	let rfidPollTimer = null;
+	let bookingsPollTimer = null;
+	let lastBookingsSignature = '';
+	const savingBookings = new Set();
+	const bookingDebounceTimers = new Map();
+	const bookingChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('jen-salon-bookings') : null;
+	const philippinesTimeZone = 'Asia/Manila';
+
+	function updateAdminClock() {
+		if (!isAdminPage()) {
+			clearInterval(clockTimer);
+			clockTimer = null;
+			return;
+		}
+
+		const now = new Date();
+		const dateTime = new Intl.DateTimeFormat('en-US', {
+			timeZone: philippinesTimeZone,
+			weekday: 'long',
+			year: 'numeric',
+			month: 'long',
+			day: 'numeric',
+			hour: 'numeric',
+			minute: '2-digit',
+			second: '2-digit',
+			hour12: true
+		});
+
+		const timeElement = document.querySelector('#admin-philippine-time');
+		timeElement.dateTime = now.toISOString();
+		timeElement.textContent = dateTime.format(now);
+	}
+
+	function startAdminClock() {
+		clearInterval(clockTimer);
+		updateAdminClock();
+		clockTimer = setInterval(updateAdminClock, 1000);
+	}
+
+	function isAdminPage() {
+		return (window.location.hash === '#admin' || /\/admin\/?$/i.test(window.location.pathname))
+			&& !document.querySelector('#admin').hidden;
+	}
+
+	function escapeHtml(value) {
+		return String(value).replace(/[&<>"']/g, (character) => ({
+			'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+		})[character]);
+	}
+
+	function escapeXml(value) {
+		return escapeHtml(value).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+	}
+
+	function currency(value) {
+		return `₱${Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+	}
+
+	async function request(route, options = {}) {
+		const requestOptions = {
+			...options,
+			cache: 'no-store',
+			headers: {
+				...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+				...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
+				...(options.headers || {})
+			}
+		};
+		let response;
+		for (let attempt = 0; ; attempt += 1) {
+			try {
+				response = await fetch(apiUrl(route), requestOptions);
+				break;
+			} catch (error) {
+				if (requestOptions.method && requestOptions.method !== 'GET' || attempt >= 2) throw error;
+				await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+			}
+		}
+		const data = await response.json();
+		if (!response.ok) throw new Error(data.error || 'The salon API request failed.');
+		return data;
+	}
+
+	function showLogin(message = '') {
+		loginView.classList.remove('admin-hidden');
+		dashboardView.classList.add('admin-hidden');
+		loginMessage.textContent = message;
+		clearInterval(refreshTimer);
+		clearInterval(rfidPollTimer);
+		clearInterval(bookingsPollTimer);
+		bookingsPollTimer = null;
+		lastBookingsSignature = '';
+	}
+
+	function showDashboard() {
+		loginView.classList.add('admin-hidden');
+		dashboardView.classList.remove('admin-hidden');
+		startAdminClock();
+		loadDashboard();
+		clearInterval(refreshTimer);
+		refreshTimer = setInterval(() => {
+			if (isAdminPage()) loadDashboard();
+			else clearInterval(refreshTimer);
+		}, 30000);
+		clearInterval(rfidPollTimer);
+		rfidPollTimer = setInterval(() => {
+			if (isAdminPage() && !dashboardView.classList.contains('admin-hidden')) loadRfidPanel();
+			else clearInterval(rfidPollTimer);
+		}, 5000);
+		clearInterval(bookingsPollTimer);
+		bookingsPollTimer = setInterval(() => {
+			if (isAdminPage() && !dashboardView.classList.contains('admin-hidden')) refreshBookingsLive();
+			else clearInterval(bookingsPollTimer);
+		}, 5000);
+		if (window.sessionStorage.getItem('salon_scroll_to_rfid') === '1') {
+			window.sessionStorage.removeItem('salon_scroll_to_rfid');
+			setTimeout(() => {
+				document.querySelector('#admin-rfid-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+			}, 120);
+		}
+	}
+
+	async function checkSession() {
+		if (!isAdminPage()) return;
+		startAdminClock();
+		try {
+			const session = await request('admin/session');
+			csrfToken = session.csrf_token;
+			if (session.authenticated) showDashboard();
+			else showLogin();
+		} catch (error) {
+			showLogin(`Unable to contact the salon API: ${error.message}`);
+		}
+	}
+
+	function renderMetrics(summary) {
+		const metrics = [
+			['Income today', currency(summary.income_today)],
+			['Income this month', currency(summary.income_month)],
+			['Bookings today', Number(summary.bookings_today).toLocaleString()],
+			['Pending bookings', Number(summary.pending_bookings).toLocaleString()]
+		];
+		document.querySelector('#admin-metrics').innerHTML = metrics.map(([label, value]) =>
+			`<article class="admin-metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></article>`
+		).join('');
+	}
+
+	async function saveBookingRow(row) {
+		const id = Number(row.dataset.bookingId);
+		const status = row.querySelector('.booking-status').value;
+		const paymentStatus = row.querySelector('.booking-payment').value;
+		const paidAmount = row.querySelector('.booking-amount').value;
+		const stateBadge = row.querySelector('.booking-save-state');
+		if (paymentStatus === 'paid' && paidAmount === '') {
+			stateBadge.className = 'admin-tag unknown booking-save-state';
+			stateBadge.textContent = 'Enter price';
+			return;
+		}
+		savingBookings.add(id);
+		stateBadge.className = 'admin-tag booking-save-state';
+		stateBadge.textContent = 'Saving…';
+		try {
+			await request('admin/bookings/update', {
+				method: 'POST',
+				body: JSON.stringify({
+					id,
+					status,
+					payment_status: paymentStatus,
+					paid_amount: paidAmount
+				})
+			});
+			const summary = await request('admin/summary');
+			reportData = summary;
+			['#admin-report-excel', '#admin-report-word', '#admin-report-pdf'].forEach((selector) => {
+				document.querySelector(selector).disabled = false;
+			});
+			renderMetrics(summary);
+			lastBookingsSignature = '';
+			stateBadge.className = 'admin-tag recognized booking-save-state';
+			stateBadge.textContent = 'Saved';
+			document.querySelector('#admin-last-updated').textContent = '';
+		} catch (error) {
+			stateBadge.className = 'admin-tag unknown booking-save-state';
+			stateBadge.textContent = 'Failed';
+			document.querySelector('#admin-last-updated').textContent = `Booking update failed: ${error.message}`;
+		} finally {
+			savingBookings.delete(id);
+		}
+	}
+
+	async function refreshBookingsLive(force = false) {
+		if (!isAdminPage() || dashboardView.classList.contains('admin-hidden') || savingBookings.size > 0) return;
+		try {
+			const [summary, bookingData] = await Promise.all([
+				request('admin/summary'),
+				request('admin/bookings')
+			]);
+			reportData = summary;
+			['#admin-report-excel', '#admin-report-word', '#admin-report-pdf'].forEach((selector) => {
+				document.querySelector(selector).disabled = false;
+			});
+			renderMetrics(summary);
+			renderBookings(bookingData.bookings, force);
+			document.querySelector('#admin-last-updated').textContent = '';
+		} catch (error) {
+			document.querySelector('#admin-last-updated').textContent = `Could not refresh bookings: ${error.message}`;
+		}
+	}
+
+	function renderBookings(bookings, force = false) {
+		const body = document.querySelector('#admin-bookings');
+		if (!force && (savingBookings.size > 0 || document.activeElement?.closest('#admin-bookings'))) return;
+		const signature = JSON.stringify(bookings);
+		if (!force && signature === lastBookingsSignature) return;
+		lastBookingsSignature = signature;
+
+		if (!bookings.length) {
+			body.innerHTML = '<tr><td class="admin-empty" colspan="7">No booking requests have been received yet.</td></tr>';
+			return;
+		}
+		body.innerHTML = bookings.map((booking) => {
+			const date = new Date(booking.appointment_at.replace(' ', 'T'));
+			const dateLabel = Number.isNaN(date.getTime())
+				? escapeHtml(booking.appointment_at)
+				: escapeHtml(date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+			const amount = booking.paid_amount ?? booking.quoted_amount;
+			const reward = booking.reward_requested ? ' · reward requested' : '';
+			const methodLabel = booking.payment_method === 'gcash' ? 'GCash' : 'Cash';
+			return `<tr data-booking-id="${booking.id}">
+				<td><strong>${escapeHtml(booking.client_name)}</strong>${reward ? `<div class="admin-message" style="padding:4px 0 0">${escapeHtml(reward.trim())}</div>` : ''}</td>
+				<td>${escapeHtml(booking.service_name)}<div class="admin-message" style="padding:4px 0 0">${escapeHtml(booking.stylist_name)}</div></td>
+				<td>${dateLabel}</td>
+				<td><input class="booking-amount" type="number" min="0" max="10000000" step="0.01" value="${Number(amount).toFixed(2)}" aria-label="Collected amount in PHP"></td>
+				<td><select class="booking-status" aria-label="Booking status">
+					${['pending', 'confirmed', 'completed', 'cancelled'].map((status) => `<option value="${status}" ${booking.status === status ? 'selected' : ''}>${status[0].toUpperCase() + status.slice(1)}</option>`).join('')}
+				</select></td>
+				<td><select class="booking-payment" aria-label="Payment status">
+					<option value="unpaid" ${booking.payment_status === 'unpaid' ? 'selected' : ''}>Unpaid</option>
+					<option value="paid" ${booking.payment_status === 'paid' ? 'selected' : ''}>Paid</option>
+				</select><div class="admin-message" style="padding:4px 0 0">Method: ${methodLabel}</div></td>
+				<td><span class="admin-tag booking-save-state" aria-live="polite">Synced</span></td>
+			</tr>`;
+		}).join('');
+
+		body.querySelectorAll('tr[data-booking-id]').forEach((row) => {
+			const id = Number(row.dataset.bookingId);
+			const triggerSave = () => {
+				clearTimeout(bookingDebounceTimers.get(id));
+				bookingDebounceTimers.delete(id);
+				saveBookingRow(row);
+			};
+			row.querySelector('.booking-status').addEventListener('change', triggerSave);
+			row.querySelector('.booking-payment').addEventListener('change', triggerSave);
+			const amountInput = row.querySelector('.booking-amount');
+			amountInput.addEventListener('input', () => {
+				clearTimeout(bookingDebounceTimers.get(id));
+				bookingDebounceTimers.set(id, setTimeout(() => {
+					bookingDebounceTimers.delete(id);
+					saveBookingRow(row);
+				}, 600));
+			});
+			amountInput.addEventListener('change', triggerSave);
+		});
+	}
+
+	function renderProducts(products) {
+		const body = document.querySelector('#admin-products');
+		if (!products.length) {
+			body.innerHTML = '<tr><td class="admin-empty" colspan="6">No active products are in inventory.</td></tr>';
+			return;
+		}
+		body.innerHTML = products.map((product) => {
+			const low = product.stock_quantity <= product.low_stock_threshold;
+			const reminder = low ? product.reminder : 'Stock level is healthy.';
+			return `<tr data-product-id="${product.id}">
+				<td><strong>${escapeHtml(product.name)}</strong></td>
+				<td>${escapeHtml(product.sku)}</td>
+				<td><input class="product-stock" type="number" min="0" max="1000000" step="1" value="${product.stock_quantity}" aria-label="Stock quantity"></td>
+				<td>${product.low_stock_threshold}</td>
+				<td><span class="admin-tag ${low ? 'low-stock' : ''}">${escapeHtml(reminder)}</span></td>
+				<td><button class="admin-secondary-button product-save" type="button">Update stock</button></td>
+			</tr>`;
+		}).join('');
+		body.querySelectorAll('.product-save').forEach((button) => {
+			button.addEventListener('click', async () => {
+				const row = button.closest('tr');
+				button.disabled = true;
+				try {
+					await request('admin/products/stock', {
+						method: 'POST',
+						body: JSON.stringify({
+							id: Number(row.dataset.productId),
+							stock_quantity: Number(row.querySelector('.product-stock').value)
+						})
+					});
+					await loadDashboard();
+				} catch (error) {
+					document.querySelector('#admin-last-updated').textContent = `Stock update failed: ${error.message}`;
+				} finally {
+					button.disabled = false;
+				}
+			});
+		});
+	}
+
+	function reportSections() {
+		if (!reportData) throw new Error('Report data is still loading. Refresh the dashboard and try again.');
+		return [
+			{
+				title: 'Dashboard summary',
+				headers: ['Metric', 'Value'],
+				rows: [
+					['Income today (PHP)', reportData.income_today],
+					['Income this month (PHP)', reportData.income_month],
+					['Bookings today', reportData.bookings_today],
+					['Pending bookings', reportData.pending_bookings]
+				]
+			}
+		];
+	}
+
+	function downloadReportFile(content, type, filename) {
+		const url = URL.createObjectURL(new Blob([content], { type }));
+		const link = document.createElement('a');
+		link.href = url;
+		link.download = filename;
+		document.body.append(link);
+		link.click();
+		link.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	}
+
+	function zipReportFiles(files, type) {
+		const encoder = new TextEncoder();
+		let crcTable;
+		const crc32 = (bytes) => {
+			if (!crcTable) {
+				crcTable = Array.from({ length: 256 }, (_, value) => {
+					let crc = value;
+					for (let bit = 0; bit < 8; bit += 1) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+					return crc >>> 0;
+				});
+			}
+			let crc = 0xffffffff;
+			bytes.forEach((byte) => { crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8); });
+			return (crc ^ 0xffffffff) >>> 0;
+		};
+		const localParts = [];
+		const centralParts = [];
+		let offset = 0;
+
+		files.forEach(([filename, content]) => {
+			const name = encoder.encode(filename);
+			const data = encoder.encode(content);
+			const checksum = crc32(data);
+			const local = new Uint8Array(30 + name.length + data.length);
+			const localView = new DataView(local.buffer);
+			localView.setUint32(0, 0x04034b50, true);
+			localView.setUint16(4, 20, true);
+			localView.setUint16(6, 0x0800, true);
+			localView.setUint16(12, 0x0021, true);
+			localView.setUint32(14, checksum, true);
+			localView.setUint32(18, data.length, true);
+			localView.setUint32(22, data.length, true);
+			localView.setUint16(26, name.length, true);
+			local.set(name, 30);
+			local.set(data, 30 + name.length);
+			localParts.push(local);
+
+			const central = new Uint8Array(46 + name.length);
+			const centralView = new DataView(central.buffer);
+			centralView.setUint32(0, 0x02014b50, true);
+			centralView.setUint16(4, 0x0314, true);
+			centralView.setUint16(6, 20, true);
+			centralView.setUint16(8, 0x0800, true);
+			centralView.setUint16(14, 0x0021, true);
+			centralView.setUint32(16, checksum, true);
+			centralView.setUint32(20, data.length, true);
+			centralView.setUint32(24, data.length, true);
+			centralView.setUint16(28, name.length, true);
+			centralView.setUint32(42, offset, true);
+			central.set(name, 46);
+			centralParts.push(central);
+			offset += local.length;
+		});
+
+		const centralSize = centralParts.reduce((size, part) => size + part.length, 0);
+		const end = new Uint8Array(22);
+		const endView = new DataView(end.buffer);
+		endView.setUint32(0, 0x06054b50, true);
+		endView.setUint16(8, files.length, true);
+		endView.setUint16(10, files.length, true);
+		endView.setUint32(12, centralSize, true);
+		endView.setUint32(16, offset, true);
+		return new Blob([...localParts, ...centralParts, end], { type });
+	}
+
+	function reportSheetXml() {
+		const rows = [
+			["Jen's Salon report"],
+			['Generated', new Date().toLocaleString()],
+			[],
+			...reportSections().flatMap((section) => [[section.title], section.headers, ...section.rows, []])
+		];
+		const columnName = (index) => {
+			let name = '';
+			while (index > 0) {
+				index -= 1;
+				name = String.fromCharCode(65 + (index % 26)) + name;
+				index = Math.floor(index / 26);
+			}
+			return name;
+		};
+		const cells = rows.map((row, rowIndex) => {
+			const values = row.map((value, columnIndex) => {
+				if (value === '' || value === null || value === undefined) return '';
+				const reference = `${columnName(columnIndex + 1)}${rowIndex + 1}`;
+				if (typeof value === 'number' && Number.isFinite(value)) {
+					return `<c r="${reference}"><v>${value}</v></c>`;
+				}
+				return `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
+			}).join('');
+			return `<row r="${rowIndex + 1}">${values}</row>`;
+		}).join('');
+		return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${cells}</sheetData></worksheet>`;
+	}
+
+	function downloadExcelReport() {
+		try {
+			const workbook = [
+				['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'],
+				['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+				['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Salon report" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+				['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'],
+				['xl/worksheets/sheet1.xml', reportSheetXml()]
+			];
+			const blob = zipReportFiles(workbook, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+			downloadReportFile(blob, blob.type, 'jen-salon-report.xlsx');
+		} catch (error) {
+			document.querySelector('#admin-report-message').textContent = error.message;
+		}
+	}
+
+	function reportDocumentHtml() {
+		const sections = reportSections().map((section) => `
+			<h2>${escapeHtml(section.title)}</h2>
+			<table><thead><tr>${section.headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead>
+			<tbody>${section.rows.length
+				? section.rows.map((row) => `<tr>${row.map((value) => `<td>${escapeHtml(value ?? '')}</td>`).join('')}</tr>`).join('')
+				: `<tr><td colspan="${section.headers.length}">No ${escapeHtml(section.title.toLowerCase())} to report.</td></tr>`}</tbody></table>
+		`).join('');
+		return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Jen's Salon report</title>
+			<style>body{font:12px Arial,sans-serif;color:#211e1c}h1{font:28px Georgia,serif}h2{margin-top:24px;color:#805b65}table{width:100%;border-collapse:collapse;margin:8px 0 20px}th,td{border:1px solid #ddd;padding:6px;text-align:left}th{background:#f4f0eb}p{color:#77716e}@media print{h2{break-after:avoid}tr{break-inside:avoid}}</style>
+			</head><body><h1>Jen's Salon report</h1><p>Generated ${escapeHtml(new Date().toLocaleString())}</p>${sections}</body></html>`;
+	}
+
+	function downloadWordReport() {
+		try {
+			const paragraph = (text, bold = false) => `<w:p><w:r>${bold ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+			const table = (headers, rows) => {
+				const makeRow = (values, bold = false) => `<w:tr>${values.map((value) =>
+					`<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/></w:tcPr>${paragraph(value ?? '', bold)}</w:tc>`
+				).join('')}</w:tr>`;
+				return `<w:tbl><w:tblPr><w:tblLayout w:type="autofit"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="B8AAA3"/><w:left w:val="single" w:sz="4" w:space="0" w:color="B8AAA3"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="B8AAA3"/><w:right w:val="single" w:sz="4" w:space="0" w:color="B8AAA3"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="B8AAA3"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="B8AAA3"/></w:tblBorders></w:tblPr>${makeRow(headers, true)}${rows.map((row) => makeRow(row)).join('')}</w:tbl>`;
+			};
+			const body = [
+				paragraph("Jen's Salon report", true),
+				paragraph(`Generated ${new Date().toLocaleString()}`),
+				...reportSections().flatMap((section) => [
+					paragraph(section.title, true),
+					table(section.headers, section.rows.length ? section.rows : [[`No ${section.title.toLowerCase()} to report.`]])
+				])
+			].join('');
+			const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>`;
+			const docx = [
+				['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+				['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+				['word/document.xml', documentXml]
+			];
+			const blob = zipReportFiles(docx, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+			downloadReportFile(blob, blob.type, 'jen-salon-report.docx');
+		} catch (error) {
+			document.querySelector('#admin-report-message').textContent = error.message;
+		}
+	}
+
+	function printPdfReport() {
+		try {
+			const printWindow = window.open('', '_blank');
+			if (!printWindow) throw new Error('Allow pop-ups to open the report and save it as PDF.');
+			printWindow.document.open();
+			printWindow.document.write(reportDocumentHtml());
+			printWindow.document.close();
+			setTimeout(() => {
+				printWindow.focus();
+				printWindow.print();
+			}, 300);
+		} catch (error) {
+			document.querySelector('#admin-report-message').textContent = error.message;
+		}
+	}
+
+	function renderReports(reports) {
+		const body = document.querySelector('#admin-reports');
+		if (!reports.length) {
+			body.innerHTML = '<tr><td class="admin-empty" colspan="5">No reports have been uploaded.</td></tr>';
+			return;
+		}
+		body.innerHTML = reports.map((report) => {
+			const uploaded = new Date(report.uploaded_at.replace(' ', 'T'));
+			const uploadedLabel = Number.isNaN(uploaded.getTime())
+				? escapeHtml(report.uploaded_at)
+				: escapeHtml(uploaded.toLocaleString());
+			const status = report.imported_at ? 'Imported' : report.extension === 'csv' ? 'CSV not imported' : 'Archived';
+			return `<tr>
+				<td><strong>${escapeHtml(report.original_name)}</strong><div>${(report.file_size / 1024).toFixed(1)} KB</div></td>
+				<td>${escapeHtml(report.extension.toUpperCase())}</td>
+				<td>${uploadedLabel}</td>
+				<td>${status}</td>
+				<td><a class="admin-report-link" href="api/index.php?route=admin/reports/download&amp;id=${report.id}">Download</a></td>
+			</tr>`;
+		}).join('');
+	}
+
+	function showImportPreview(preview, report) {
+		const panel = document.querySelector('#admin-report-preview');
+		const message = document.querySelector('#admin-report-preview-message');
+		const importButton = document.querySelector('#admin-report-import');
+		panel.hidden = false;
+		pendingImportId = preview.importable ? report.id : null;
+		importButton.hidden = !preview.importable;
+		message.textContent = preview.message;
+		if (preview.errors.length) {
+			message.textContent += ` ${preview.errors.join(' ')}`;
+		}
+	}
+
+	function renderRfidPanel(rfidData) {
+		const statusPill = document.querySelector('#admin-rfid-status');
+		const latestEl = document.querySelector('#admin-rfid-latest');
+		const useLatestButton = document.querySelector('#admin-rfid-use-latest');
+		const clientsBody = document.querySelector('#admin-rfid-clients');
+		const scansBody = document.querySelector('#admin-rfid-scans');
+		if (!statusPill || !clientsBody || !scansBody) return;
+
+		statusPill.classList.toggle('ready', Boolean(rfidData.configured));
+		statusPill.innerHTML = `<span class="rfid-status-dot" aria-hidden="true"></span><span>${rfidData.configured ? 'ESP32 RFID API ready' : 'API key not configured'}</span>`;
+
+		const latestScan = rfidData.scans[0] || null;
+		if (latestScan) {
+			latestScannedUid = latestScan.card_uid;
+			const scannedAt = new Date(latestScan.scanned_at.replace(' ', 'T'));
+			const timeLabel = Number.isNaN(scannedAt.getTime()) ? latestScan.scanned_at : scannedAt.toLocaleString();
+			const who = latestScan.result === 'recognized' && latestScan.client_name
+				? `Recognized: <strong>${escapeHtml(latestScan.client_name)}</strong>`
+				: 'Unregistered card';
+			latestEl.innerHTML = `Latest tap: <span class="rfid-uid-code">${escapeHtml(latestScan.card_uid)}</span> · ${who} (${escapeHtml(timeLabel)})`;
+			useLatestButton.hidden = false;
+		} else {
+			latestScannedUid = '';
+			latestEl.textContent = 'No RFID card scans recorded yet. Tap a card on the ESP32 reader.';
+			useLatestButton.hidden = true;
+		}
+
+		if (!rfidData.clients.length) {
+			clientsBody.innerHTML = '<tr><td class="admin-empty" colspan="6">No RFID cards registered yet. Tap a card or enter a UID above.</td></tr>';
+		} else {
+			clientsBody.innerHTML = rfidData.clients.map((client) => {
+				const added = new Date(client.created_at.replace(' ', 'T'));
+				const addedLabel = Number.isNaN(added.getTime()) ? client.created_at : added.toLocaleString();
+				const pts = Number(client.loyalty_points || 0);
+				return `<tr data-rfid-client-id="${client.id}">
+					<td>
+						<input class="rfid-client-name-input" type="text" maxlength="120" value="${escapeHtml(client.name)}" style="width:140px" aria-label="Client name" />
+						<button class="admin-secondary-button rfid-name-save" type="button">Rename</button>
+					</td>
+					<td><span class="rfid-uid-code">${escapeHtml(client.rfid_uid)}</span></td>
+					<td>
+						<input class="rfid-client-points" type="number" min="0" max="1000000" step="1" value="${pts}" aria-label="Loyalty points" />
+						<button class="admin-secondary-button rfid-points-save" type="button">Save</button>
+						${pts >= 250 ? `<button class="admin-secondary-button rfid-points-redeem" type="button" data-points="${pts}">Redeem -250</button>` : ''}
+					</td>
+					<td><span class="admin-tag ${client.is_active ? 'recognized' : 'unknown'}">${client.is_active ? 'Active' : 'Inactive'}</span></td>
+					<td>${escapeHtml(addedLabel)}</td>
+					<td>
+						<button class="admin-secondary-button rfid-client-toggle" type="button" data-next-active="${client.is_active ? '0' : '1'}">${client.is_active ? 'Deactivate' : 'Activate'}</button>
+						<button class="admin-secondary-button rfid-client-delete" type="button">Remove</button>
+					</td>
+				</tr>`;
+			}).join('');
+
+			clientsBody.querySelectorAll('.rfid-name-save').forEach((button) => {
+				button.addEventListener('click', async () => {
+					const row = button.closest('tr');
+					const message = document.querySelector('#admin-rfid-message');
+					const nameVal = row.querySelector('.rfid-client-name-input').value.trim();
+					button.disabled = true;
+					try {
+						const result = await request('admin/rfid/clients/name', {
+							method: 'POST',
+							body: JSON.stringify({
+								id: Number(row.dataset.rfidClientId),
+								name: nameVal
+							})
+						});
+						message.textContent = `${result.message} (${result.name})`;
+						await loadRfidPanel();
+					} catch (error) {
+						message.textContent = `Could not rename client: ${error.message}`;
+					} finally {
+						button.disabled = false;
+					}
+				});
+			});
+
+			clientsBody.querySelectorAll('.rfid-points-save').forEach((button) => {
+				button.addEventListener('click', async () => {
+					const row = button.closest('tr');
+					const message = document.querySelector('#admin-rfid-message');
+					const pointsVal = Number(row.querySelector('.rfid-client-points').value);
+					button.disabled = true;
+					try {
+						const result = await request('admin/rfid/clients/points', {
+							method: 'POST',
+							body: JSON.stringify({
+								id: Number(row.dataset.rfidClientId),
+								loyalty_points: pointsVal
+							})
+						});
+						message.textContent = `${result.message} (${result.loyalty_points} pts)`;
+						await loadRfidPanel();
+					} catch (error) {
+						message.textContent = `Could not update points: ${error.message}`;
+					} finally {
+						button.disabled = false;
+					}
+				});
+			});
+
+			clientsBody.querySelectorAll('.rfid-points-redeem').forEach((button) => {
+				button.addEventListener('click', async () => {
+					const currentPts = Number(button.dataset.points || 0);
+					if (currentPts < 250 || !window.confirm('Redeem 250 loyalty points for 10% off?')) return;
+					const row = button.closest('tr');
+					const message = document.querySelector('#admin-rfid-message');
+					button.disabled = true;
+					try {
+						const result = await request('admin/rfid/clients/points', {
+							method: 'POST',
+							body: JSON.stringify({
+								id: Number(row.dataset.rfidClientId),
+								loyalty_points: currentPts - 250
+							})
+						});
+						message.textContent = `250 points redeemed! Remaining: ${result.loyalty_points} pts.`;
+						await loadRfidPanel();
+					} catch (error) {
+						message.textContent = `Could not redeem points: ${error.message}`;
+					} finally {
+						button.disabled = false;
+					}
+				});
+			});
+
+			clientsBody.querySelectorAll('.rfid-client-toggle').forEach((button) => {
+				button.addEventListener('click', async () => {
+					const row = button.closest('tr');
+					const message = document.querySelector('#admin-rfid-message');
+					button.disabled = true;
+					try {
+						const result = await request('admin/rfid/clients/status', {
+							method: 'POST',
+							body: JSON.stringify({
+								id: Number(row.dataset.rfidClientId),
+								is_active: button.dataset.nextActive === '1'
+							})
+						});
+						message.textContent = result.message;
+						await loadRfidPanel();
+					} catch (error) {
+						message.textContent = `Could not update card status: ${error.message}`;
+					} finally {
+						button.disabled = false;
+					}
+				});
+			});
+
+			clientsBody.querySelectorAll('.rfid-client-delete').forEach((button) => {
+				button.addEventListener('click', async () => {
+					if (!window.confirm('Remove this registered RFID client card?')) return;
+					const row = button.closest('tr');
+					const message = document.querySelector('#admin-rfid-message');
+					button.disabled = true;
+					try {
+						const result = await request('admin/rfid/clients/delete', {
+							method: 'POST',
+							body: JSON.stringify({ id: Number(row.dataset.rfidClientId) })
+						});
+						message.textContent = result.message;
+						await loadRfidPanel();
+					} catch (error) {
+						message.textContent = `Could not remove card: ${error.message}`;
+					} finally {
+						button.disabled = false;
+					}
+				});
+			});
+		}
+
+		if (!rfidData.scans.length) {
+			scansBody.innerHTML = '<tr><td class="admin-empty" colspan="5">No RFID scans have been logged yet.</td></tr>';
+		} else {
+			scansBody.innerHTML = rfidData.scans.map((scan) => {
+				const scanned = new Date(scan.scanned_at.replace(' ', 'T'));
+				const scannedLabel = Number.isNaN(scanned.getTime()) ? scan.scanned_at : scanned.toLocaleString();
+				const recognized = scan.result === 'recognized';
+				return `<tr>
+					<td><span class="rfid-uid-code">${escapeHtml(scan.card_uid)}</span></td>
+					<td>${scan.client_name ? `<strong>${escapeHtml(scan.client_name)}</strong>` : '—'}</td>
+					<td><span class="admin-tag ${recognized ? 'recognized' : 'unknown'}">${recognized ? 'Recognized' : 'Unknown'}</span></td>
+					<td>${escapeHtml(scannedLabel)}</td>
+					<td>${recognized ? '—' : `<button class="admin-secondary-button rfid-fill-uid" type="button" data-uid="${escapeHtml(scan.card_uid)}">Register UID</button>`}</td>
+				</tr>`;
+			}).join('');
+
+			scansBody.querySelectorAll('.rfid-fill-uid').forEach((button) => {
+				button.addEventListener('click', () => {
+					const uidInput = document.querySelector('#admin-rfid-card-uid');
+					const nameInput = document.querySelector('#admin-rfid-client-name');
+					uidInput.value = button.dataset.uid;
+					nameInput.focus();
+				});
+			});
+		}
+	}
+
+	async function loadRfidPanel() {
+		try {
+			const rfidData = await request('admin/rfid');
+			renderRfidPanel(rfidData);
+		} catch (error) {
+			const message = document.querySelector('#admin-rfid-message');
+			if (message) message.textContent = `Could not refresh RFID data: ${error.message}`;
+		}
+	}
+
+	async function loadDashboard() {
+		if (refreshing || !isAdminPage() || dashboardView.classList.contains('admin-hidden')) return;
+		refreshing = true;
+		try {
+			const [summary, bookingData, productData, reportList, rfidData] = await Promise.all([
+				request('admin/summary'),
+				request('admin/bookings'),
+				request('admin/products'),
+				request('admin/reports'),
+				request('admin/rfid')
+			]);
+			reportData = summary;
+			['#admin-report-excel', '#admin-report-word', '#admin-report-pdf'].forEach((selector) => {
+				document.querySelector(selector).disabled = false;
+			});
+			renderMetrics(summary);
+			renderBookings(bookingData.bookings, lastBookingsSignature === '');
+			renderProducts(productData.products);
+			renderReports(reportList.reports);
+			renderRfidPanel(rfidData);
+			document.querySelector('#admin-last-updated').textContent = '';
+		} catch (error) {
+			document.querySelector('#admin-last-updated').textContent = `Could not refresh salon data: ${error.message}`;
+		} finally {
+			refreshing = false;
+		}
+	}
+
+	loginForm.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		const formData = new FormData(loginForm);
+		loginMessage.textContent = 'Signing in…';
+		try {
+			const result = await request('admin/login', {
+				method: 'POST',
+				body: JSON.stringify({ username: formData.get('username'), password: formData.get('password') })
+			});
+			csrfToken = result.csrf_token;
+			loginForm.reset();
+			loginMessage.textContent = '';
+			showDashboard();
+		} catch (error) {
+			loginMessage.textContent = error.message;
+		}
+	});
+
+	document.querySelector('#admin-report-excel').addEventListener('click', downloadExcelReport);
+	document.querySelector('#admin-report-word').addEventListener('click', downloadWordReport);
+	document.querySelector('#admin-report-pdf').addEventListener('click', printPdfReport);
+	document.querySelector('#admin-report-upload-form').addEventListener('submit', async (event) => {
+		event.preventDefault();
+		const form = event.currentTarget;
+		const button = document.querySelector('#admin-report-upload-button');
+		const message = document.querySelector('#admin-report-message');
+		const previewPanel = document.querySelector('#admin-report-preview');
+		pendingImportId = null;
+		previewPanel.hidden = true;
+		button.disabled = true;
+		message.textContent = 'Uploading report…';
+		try {
+			const result = await request('admin/reports/upload', {
+				method: 'POST',
+				body: new FormData(form)
+			});
+			message.textContent = result.message;
+			showImportPreview(result.preview, result.report);
+			form.reset();
+			await loadDashboard();
+		} catch (error) {
+			message.textContent = `Report upload failed: ${error.message}`;
+		} finally {
+			button.disabled = false;
+		}
+	});
+
+	document.querySelector('#admin-report-import').addEventListener('click', async (event) => {
+		if (!pendingImportId || !window.confirm('Import the previewed rows into bookings and inventory?')) return;
+		const button = event.currentTarget;
+		const message = document.querySelector('#admin-report-message');
+		button.disabled = true;
+		message.textContent = 'Importing report rows…';
+		try {
+			const result = await request('admin/reports/import', {
+				method: 'POST',
+				body: JSON.stringify({ id: pendingImportId })
+			});
+			pendingImportId = null;
+			document.querySelector('#admin-report-preview').hidden = true;
+			message.textContent = `${result.message} ${result.bookings} booking row(s), ${result.inventory} inventory row(s).`;
+			await loadDashboard();
+		} catch (error) {
+			message.textContent = `Report import failed: ${error.message}`;
+		} finally {
+			button.disabled = false;
+		}
+	});
+
+	document.querySelector('#admin-jump-rfid')?.addEventListener('click', () => {
+		document.querySelector('#admin-rfid-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+	});
+	document.querySelector('#admin-rfid-refresh')?.addEventListener('click', loadRfidPanel);
+	document.querySelector('#admin-rfid-use-latest')?.addEventListener('click', () => {
+		if (!latestScannedUid) return;
+		document.querySelector('#admin-rfid-card-uid').value = latestScannedUid;
+		document.querySelector('#admin-rfid-client-name').focus();
+	});
+	document.querySelector('#admin-rfid-register-form')?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		const form = event.currentTarget;
+		const formData = new FormData(form);
+		const button = document.querySelector('#admin-rfid-register-button');
+		const message = document.querySelector('#admin-rfid-message');
+		button.disabled = true;
+		message.textContent = 'Registering RFID card…';
+		try {
+			const result = await request('admin/rfid/clients', {
+				method: 'POST',
+				body: JSON.stringify({
+					name: formData.get('name'),
+					rfid_uid: formData.get('rfid_uid'),
+					loyalty_points: Number(formData.get('loyalty_points') || 0)
+				})
+			});
+			form.reset();
+			message.textContent = `${result.message} (${result.client.name} · ${result.client.rfid_uid} · ${result.client.loyalty_points} pts)`;
+			await loadRfidPanel();
+		} catch (error) {
+			message.textContent = `Registration failed: ${error.message}`;
+		} finally {
+			button.disabled = false;
+		}
+	});
+
+	document.querySelector('#admin-logout').addEventListener('click', async () => {
+		try {
+			await request('admin/logout', { method: 'POST', body: '{}' });
+			await checkSession();
+		} catch (error) {
+			document.querySelector('#admin-last-updated').textContent = `Sign-out failed: ${error.message}`;
+		}
+	});
+	document.querySelector('#admin-change-password').addEventListener('click', () => {
+		passwordForm.classList.toggle('admin-hidden');
+	});
+	passwordForm.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		const formData = new FormData(passwordForm);
+		const message = document.querySelector('#admin-password-message');
+		message.textContent = 'Updating password…';
+		try {
+			const result = await request('admin/password', {
+				method: 'POST',
+				body: JSON.stringify({
+					current_password: formData.get('currentPassword'),
+					new_password: formData.get('newPassword')
+				})
+			});
+			passwordForm.reset();
+			message.textContent = result.message;
+		} catch (error) {
+			message.textContent = error.message;
+		}
+	});
+
+	window.addEventListener('salon-admin-page', checkSession);
+	window.addEventListener('salon-client-page', () => {
+		clearInterval(refreshTimer);
+		clearInterval(rfidPollTimer);
+		clearInterval(bookingsPollTimer);
+		bookingsPollTimer = null;
+		lastBookingsSignature = '';
+		clearInterval(clockTimer);
+		clockTimer = null;
+	});
+	document.addEventListener('visibilitychange', () => {
+		if (!document.hidden && isAdminPage() && !dashboardView.classList.contains('admin-hidden')) {
+			refreshBookingsLive();
+		}
+	});
+	if (bookingChannel) {
+		bookingChannel.addEventListener('message', () => {
+			if (isAdminPage() && !dashboardView.classList.contains('admin-hidden')) {
+				refreshBookingsLive();
+			}
+		});
+	}
+	if (isAdminPage()) checkSession();
+})();

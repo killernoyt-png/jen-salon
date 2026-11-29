@@ -1,0 +1,2284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<meta name="theme-color" content="#f4f0eb" />
+	<title>Jen's Salon | Client Portal</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&family=Parisienne&display=swap" rel="stylesheet" />
+	<style>
+		:root {
+			--ink: #171012;
+			--muted: #4f4244;
+			--rose: #865260;
+			--rose-dark: #5f3441;
+			--rose-deep: #43222c;
+			--rose-soft: #ead8da;
+			--paper: #f1e9e2;
+			--surface-warm: #e4d8cf;
+			--white: #fffcf9;
+			--border: rgba(95, 52, 65, .15);
+			--shadow-sm: 0 6px 18px rgba(56, 31, 39, .08), 0 1px 3px rgba(56, 31, 39, .05);
+			--shadow-md: 0 16px 38px rgba(56, 31, 39, .12), 0 3px 10px rgba(56, 31, 39, .06);
+			--shadow-lg: 0 24px 54px rgba(56, 31, 39, .22), 0 6px 16px rgba(56, 31, 39, .11);
+		}
+		* { box-sizing: border-box; }
+		html { scroll-behavior: smooth; }
+		@keyframes pageViewEnter {
+			from {
+				opacity: 0;
+				transform: translateY(10px);
+			}
+			to {
+				opacity: 1;
+				transform: translateY(0);
+			}
+		}
+		@keyframes menuDropIn {
+			from {
+				opacity: 0;
+				transform: translateY(-6px);
+			}
+			to {
+				opacity: 1;
+				transform: translateY(0);
+			}
+		}
+		.page-view[hidden] { display: none; }
+		.page-view {
+			transition: opacity .16s cubic-bezier(.22, 1, .36, 1), transform .16s cubic-bezier(.22, 1, .36, 1);
+		}
+		.page-view.is-entering {
+			animation: pageViewEnter .38s cubic-bezier(.22, 1, .36, 1) both;
+		}
+		.page-view.is-leaving {
+			opacity: 0;
+			transform: translateY(-6px);
+			pointer-events: none;
+		}
+		body {
+			display: flex;
+			flex-direction: column;
+			min-height: 100vh;
+			margin: 0;
+			min-width: 320px;
+			color: var(--ink);
+			background: linear-gradient(180deg, #f4ece5 0%, #e9dfd7 100%);
+			font-family: 'DM Sans', sans-serif;
+			-webkit-font-smoothing: antialiased;
+			-moz-osx-font-smoothing: grayscale;
+			text-rendering: optimizeLegibility;
+		}
+		main { flex: 1 0 auto; }
+		button, a { font: inherit; }
+		button { cursor: pointer; }
+		a { color: inherit; text-decoration: none; }
+		.site-header {
+			position: relative;
+			z-index: 5;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			width: 100%;
+			max-width: 1600px;
+			height: 90px;
+			padding: 0 3.6%;
+			margin: 0 auto;
+			background: linear-gradient(180deg, rgba(255, 252, 249, .86) 0%, rgba(244, 236, 229, .78) 100%);
+			border-bottom: 1px solid rgba(95, 52, 65, .1);
+			box-shadow: 0 4px 18px rgba(56, 31, 39, .05);
+		}
+		.brand {
+			display: grid;
+			gap: 1px;
+			min-width: 160px;
+			line-height: 1;
+		}
+		.brand-name {
+			color: var(--rose-deep);
+			font-family: 'Playfair Display', Georgia, serif;
+			font-size: 27px;
+			font-weight: 500;
+			letter-spacing: 1.5px;
+		}
+		.main-nav {
+			display: flex;
+			align-items: center;
+			gap: clamp(18px, 2.6vw, 36px);
+			margin: 0 18px;
+			font-size: 16px;
+			font-weight: 600;
+			letter-spacing: .2px;
+		}
+		.main-nav a {
+			position: relative;
+			padding: 10px 0;
+			white-space: nowrap;
+		}
+		.main-nav a::after {
+			position: absolute;
+			right: 0;
+			bottom: 3px;
+			left: 0;
+			height: 2px;
+			background: var(--rose);
+			content: '';
+			transform: scaleX(0);
+			transform-origin: left;
+			transition: transform .2s ease;
+		}
+		.main-nav a:hover::after, .main-nav a[aria-current="page"]::after { transform: scaleX(1); }
+		.main-nav[hidden], .menu-toggle[hidden] { display: none; }
+		.header-actions { display: flex; align-items: center; gap: 20px; }
+		.header-actions > .pill-button[hidden] { display: none; }
+		.pill-button {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			gap: 10px;
+			min-height: 45px;
+			padding: 0 22px;
+			color: white;
+			background: linear-gradient(135deg, #8f5866 0%, #643543 100%);
+			border: 1px solid rgba(67, 34, 44, .18);
+			border-radius: 30px;
+			box-shadow: 0 8px 20px rgba(82, 40, 53, .26), inset 0 1px 0 rgba(255, 255, 255, .2);
+			font-size: 13px;
+			font-weight: 600;
+			letter-spacing: .2px;
+			transition: background .2s ease, transform .2s ease, box-shadow .2s ease;
+		}
+		.pill-button:hover {
+			background: linear-gradient(135deg, #7c4755 0%, #4e2532 100%);
+			box-shadow: 0 12px 26px rgba(67, 34, 44, .34), inset 0 1px 0 rgba(255, 255, 255, .22);
+			transform: translateY(-1px);
+		}
+		.menu-toggle {
+			display: grid;
+			width: 46px;
+			height: 46px;
+			place-items: center;
+			color: var(--rose-deep);
+			background: linear-gradient(180deg, #ffffff 0%, #f7ecea 100%);
+			border: 1px solid rgba(95, 52, 65, .18);
+			border-radius: 50%;
+			box-shadow: 0 4px 12px rgba(56, 31, 39, .08);
+			font-size: 20px;
+			transition: background .15s ease, border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+		}
+		.menu-toggle:hover {
+			background: linear-gradient(180deg, #fffbfa 0%, #eedce0 100%);
+			border-color: var(--rose);
+			box-shadow: 0 6px 16px rgba(82, 40, 53, .14);
+			transform: translateY(-1px);
+		}
+		.quick-menu[hidden] { display: none; }
+		.quick-menu:not([hidden]) {
+			animation: menuDropIn .2s cubic-bezier(.22, 1, .36, 1) both;
+		}
+		.quick-menu {
+			position: absolute;
+			top: calc(100% - 8px);
+			right: 3.6%;
+			z-index: 20;
+			display: grid;
+			gap: 4px;
+			width: min(300px, calc(100vw - 32px));
+			padding: 14px;
+			background: linear-gradient(180deg, #fffdfa 0%, #faf3ee 100%);
+			border: 1px solid var(--border);
+			border-top: 3px solid var(--rose);
+			border-radius: 16px;
+			box-shadow: var(--shadow-md);
+		}
+		.quick-menu-links { display: grid; gap: 2px; }
+		.quick-menu-links a {
+			display: flex;
+			align-items: center;
+			padding: 10px 12px;
+			color: var(--ink);
+			border-radius: 10px;
+			font-size: 15px;
+			font-weight: 500;
+			transition: background .15s ease, color .15s ease;
+		}
+		.quick-menu-links a:hover,
+		.quick-menu-links a[aria-current="page"] {
+			color: var(--rose-deep);
+			background: var(--rose-soft);
+			font-weight: 600;
+		}
+		.quick-menu-divider {
+			height: 1px;
+			margin: 8px 0;
+			background: rgba(95, 52, 65, .12);
+			border: 0;
+		}
+		.quick-menu-info {
+			display: grid;
+			gap: 5px;
+			padding: 4px 12px 2px;
+			color: var(--muted);
+			font-size: 11.5px;
+			line-height: 1.5;
+		}
+		.quick-menu-info a {
+			color: var(--rose-dark);
+			font-weight: 600;
+		}
+		.quick-menu-info a:hover { text-decoration: underline; }
+		.hero {
+			max-width: 2000px;
+			margin: 0 auto;
+		}
+		.hero-visual {
+			width: 100%;
+		}
+		.hero-visual img {
+			display: block;
+			width: 100%;
+			height: auto;
+		}
+		.home-flow-section {
+			background: radial-gradient(circle at 12% 10%, rgba(134, 82, 96, .09), transparent 42%), linear-gradient(180deg, #f6ede6 0%, #e7dbd2 100%);
+		}
+		.flow-stepper {
+			display: grid;
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 12px;
+			margin: 28px 0 24px;
+		}
+		.flow-step {
+			display: flex;
+			align-items: center;
+			gap: 12px;
+			padding: 14px 16px;
+			text-align: left;
+			color: var(--ink);
+			background: linear-gradient(180deg, #fffdfb 0%, #f8f0ea 100%);
+			border: 1px solid var(--border);
+			border-radius: 14px;
+			box-shadow: var(--shadow-sm);
+			transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease, opacity .18s ease;
+		}
+		.flow-step:disabled { opacity: .56; cursor: not-allowed; }
+		.flow-step:not(:disabled):hover { border-color: rgba(134, 82, 96, .35); transform: translateY(-1px); }
+		.flow-step.active { border-color: var(--rose); box-shadow: 0 0 0 2px rgba(134, 82, 96, .18), var(--shadow-md); }
+		.flow-step.completed { border-color: rgba(95, 52, 65, .32); }
+		.flow-step-num {
+			display: grid;
+			width: 32px;
+			height: 32px;
+			flex: 0 0 auto;
+			place-items: center;
+			border-radius: 50%;
+			background: var(--rose-soft);
+			color: var(--rose-deep);
+			font-size: 13px;
+			font-weight: 700;
+		}
+		.flow-step.active .flow-step-num,
+		.flow-step.completed .flow-step-num {
+			background: linear-gradient(135deg, #8f5866 0%, #643543 100%);
+			color: white;
+		}
+		.flow-step-copy { display: grid; gap: 2px; min-width: 0; }
+		.flow-step-title { font-size: 13px; font-weight: 700; color: var(--rose-deep); }
+		.flow-step-value { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+		.flow-panel[hidden] { display: none; }
+		.flow-panel:not([hidden]) { animation: pageViewEnter .32s cubic-bezier(.22, 1, .36, 1) both; }
+		.flow-filter-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+		.flow-filter-btn {
+			min-height: 36px;
+			padding: 0 16px;
+			color: var(--rose-deep);
+			background: rgba(255, 253, 250, .88);
+			border: 1px solid var(--border);
+			border-radius: 22px;
+			font-size: 12.5px;
+			font-weight: 600;
+			transition: background .15s ease, color .15s ease, border-color .15s ease;
+		}
+		.flow-filter-btn:hover { border-color: var(--rose); }
+		.flow-filter-btn.active {
+			color: white;
+			background: linear-gradient(135deg, #8f5866 0%, #643543 100%);
+			border-color: var(--rose-dark);
+			box-shadow: 0 6px 14px rgba(82, 40, 53, .22);
+		}
+		.home-service-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+		.service-card.selected,
+		.stylist-card.selected {
+			border-color: var(--rose);
+			box-shadow: 0 0 0 2px rgba(134, 82, 96, .22), var(--shadow-md);
+		}
+		.home-step-context {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+			margin-bottom: 18px;
+			padding: 14px 18px;
+			background: linear-gradient(180deg, #fffdfb 0%, #f8f0ea 100%);
+			border: 1px solid var(--border);
+			border-radius: 14px;
+			box-shadow: var(--shadow-sm);
+			font-size: 13.5px;
+		}
+		.home-stylist-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+		.home-stylist-grid .stylist-card { cursor: pointer; }
+		.home-stylist-grid .stylist-card:hover .text-button { color: var(--rose-deep); text-decoration: underline; }
+		.home-step3-layout { display: grid; grid-template-columns: .85fr 1.15fr; align-items: start; gap: 24px; }
+		.home-summary-card {
+			display: grid;
+			gap: 14px;
+			padding: 22px;
+			background: linear-gradient(180deg, #fffdfa 0%, #faf3ee 100%);
+			border: 1px solid rgba(95, 52, 65, .17);
+			border-top: 3px solid var(--rose);
+			border-radius: 17px;
+			box-shadow: var(--shadow-md);
+		}
+		.home-summary-card h3 {
+			margin: 0;
+			font-family: 'Playfair Display', Georgia, serif;
+			font-size: 22px;
+			font-weight: 600;
+			color: var(--rose-deep);
+		}
+		.home-summary-row {
+			display: flex;
+			align-items: flex-start;
+			justify-content: space-between;
+			gap: 12px;
+			padding-top: 12px;
+			border-top: 1px solid #ece0da;
+		}
+		.home-summary-label {
+			display: block;
+			margin-bottom: 3px;
+			color: var(--muted);
+			font-size: 11px;
+			font-weight: 700;
+			letter-spacing: .8px;
+			text-transform: uppercase;
+		}
+		.home-summary-val { font-size: 14px; font-weight: 600; color: var(--ink); }
+		.home-summary-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; }
+		.home-change-btn {
+			flex: 0 0 auto;
+			padding: 5px 11px;
+			color: var(--rose-dark);
+			background: var(--rose-soft);
+			border: 0;
+			border-radius: 14px;
+			font-size: 11.5px;
+			font-weight: 700;
+		}
+		.home-change-btn:hover { color: white; background: var(--rose-dark); }
+		.payment-method-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+		.payment-choice { position: relative; }
+		.payment-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+		.payment-choice label {
+			display: grid;
+			gap: 3px;
+			padding: 13px 14px;
+			background: white;
+			border: 1px solid #d7c5c2;
+			border-radius: 11px;
+			box-shadow: 0 2px 5px rgba(56, 31, 39, .04);
+			cursor: pointer;
+			transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+		}
+		.payment-choice label strong { font-size: 13.5px; color: var(--ink); }
+		.payment-choice label span { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+		.payment-choice label:hover { border-color: var(--rose); }
+		.payment-choice input:checked + label {
+			border-color: var(--rose-dark);
+			background: linear-gradient(135deg, #fbf3f4 0%, #f2e1e4 100%);
+			box-shadow: 0 0 0 2px rgba(134, 82, 96, .18), 0 6px 14px rgba(82, 40, 53, .1);
+		}
+		.payment-choice input:checked + label strong { color: var(--rose-deep); }
+		.payment-choice input:focus-visible + label { outline: 2px solid var(--rose-dark); outline-offset: 2px; }
+		.payment-gcash-note {
+			margin-top: 9px;
+			padding: 11px 13px;
+			color: var(--rose-deep);
+			background: #f4e6e8;
+			border: 1px solid rgba(134, 82, 96, .24);
+			border-radius: 9px;
+			font-size: 12px;
+			line-height: 1.55;
+		}
+		.page-section { padding: 78px 24px; }
+		.section-inner { width: min(1120px, 100%); margin: 0 auto; }
+		.section-kicker {
+			margin: 0 0 12px;
+			color: var(--rose-dark);
+			font-size: 11px;
+			font-weight: 700;
+			letter-spacing: 2px;
+			text-transform: uppercase;
+		}
+		.section-title {
+			margin: 0;
+			font-family: 'Playfair Display', Georgia, serif;
+			font-size: clamp(32px, 4vw, 45px);
+			font-weight: 500;
+			line-height: 1.15;
+		}
+		.section-intro { max-width: 580px; margin: 13px 0 0; color: var(--muted); font-size: 15px; line-height: 1.75; }
+		.about-section { background: linear-gradient(180deg, var(--white) 0%, #f6ede6 100%); }
+		.about-layout { display: grid; grid-template-columns: 1.08fr .92fr; align-items: center; gap: 52px; }
+		.about-location { display: flex; align-items: flex-start; gap: 8px; max-width: 580px; margin: 13px 0 0; color: var(--muted); font-size: 15px; line-height: 1.7; }
+		.about-location-icon { flex: 0 0 auto; }
+		.about-details { display: grid; gap: 16px; }
+		.detail-card {
+			display: grid;
+			grid-template-columns: 46px 1fr;
+			align-items: start;
+			gap: 16px;
+			padding: 20px 22px;
+			background: linear-gradient(135deg, #fffdfb 0%, #f7ede7 100%);
+			border: 1px solid rgba(95, 52, 65, .14);
+			border-radius: 18px;
+			box-shadow: 0 10px 26px rgba(56, 31, 39, .07), 0 2px 6px rgba(56, 31, 39, .04), inset 0 1px 0 #ffffff;
+			transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease;
+		}
+		.detail-card:hover {
+			transform: translateY(-3px);
+			border-color: rgba(134, 82, 96, .34);
+			box-shadow: 0 16px 34px rgba(56, 31, 39, .12), 0 4px 10px rgba(56, 31, 39, .06), inset 0 1px 0 #ffffff;
+		}
+		.detail-icon {
+			display: grid;
+			width: 46px;
+			height: 46px;
+			place-items: center;
+			color: #fff9f5;
+			background: linear-gradient(145deg, #8b5362 0%, #562b38 100%);
+			border: 1px solid rgba(255, 232, 236, .24);
+			border-radius: 14px;
+			box-shadow: 0 8px 18px rgba(72, 34, 46, .24), inset 0 1px 0 rgba(255, 255, 255, .25);
+		}
+		.detail-icon svg {
+			width: 21px;
+			height: 21px;
+			stroke: currentColor;
+			stroke-width: 1.7;
+			fill: none;
+			stroke-linecap: round;
+			stroke-linejoin: round;
+		}
+		.detail-head {
+			display: flex;
+			align-items: baseline;
+			justify-content: space-between;
+			gap: 12px;
+			margin-bottom: 6px;
+		}
+		.detail-card strong {
+			color: var(--rose-deep);
+			font-family: 'Playfair Display', Georgia, serif;
+			font-size: 17px;
+			font-weight: 600;
+			line-height: 1.25;
+		}
+		.detail-index {
+			color: rgba(134, 82, 96, .52);
+			font-family: 'Playfair Display', Georgia, serif;
+			font-size: 13px;
+			font-weight: 600;
+			letter-spacing: 1px;
+		}
+		.detail-card p {
+			margin: 0;
+			color: var(--muted);
+			font-size: 13.5px;
+			line-height: 1.65;
+		}
+		.loyalty-section { padding-top: 56px; padding-bottom: 56px; }
+		.loyalty-promo {
+			display: grid;
+			grid-template-columns: 1fr auto;
+			align-items: center;
+			gap: 28px;
+			padding: 36px 42px;
+			color: white;
+			background: radial-gradient(circle at 88% 18%, rgba(212, 163, 172, .24), transparent 46%), linear-gradient(125deg, #43212c 0%, #6e3d4b 54%, #94606d 100%);
+			border: 1px solid rgba(255, 236, 239, .18);
+			border-radius: 22px;
+			box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, .16);
+		}
+		.loyalty-promo .section-kicker { color: #f6dce0; }
+		.loyalty-promo .section-title { font-size: clamp(27px, 3.5vw, 38px); }
+		.loyalty-copy { max-width: 620px; margin: 10px 0 0; color: #fff3f5; font-size: 14px; line-height: 1.75; }
+		.loyalty-points { display: flex; align-items: center; gap: 20px; margin-top: 20px; }
+		.points-number { font-family: 'Playfair Display', Georgia, serif; font-size: 36px; text-shadow: 0 2px 10px rgba(34, 14, 20, .3); }
+		.points-caption { color: #f8e4e7; font-size: 12px; font-weight: 500; line-height: 1.6; }
+		.loyalty-promo .pill-button {
+			color: var(--rose-deep);
+			background: linear-gradient(180deg, #fffdfa 0%, #f5e9e7 100%);
+			border-color: rgba(255, 255, 255, .6);
+			box-shadow: 0 10px 24px rgba(34, 14, 20, .28), inset 0 1px 0 #ffffff;
+			white-space: nowrap;
+		}
+		.loyalty-promo .pill-button:hover {
+			background: linear-gradient(180deg, #ffffff 0%, #eddcd9 100%);
+			box-shadow: 0 14px 28px rgba(34, 14, 20, .34);
+		}
+		.services-section { background: radial-gradient(circle at 12% 10%, rgba(134, 82, 96, .09), transparent 42%), linear-gradient(180deg, #eae0d8 0%, #dfd2c8 100%); }
+		.section-heading-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 28px; }
+		.service-note { max-width: 340px; margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+		.service-category + .service-category { margin-top: 34px; }
+		.service-category-title { margin: 0 0 15px; color: var(--rose-deep); font-family: 'Playfair Display', Georgia, serif; font-size: 22px; font-weight: 600; }
+		.service-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+		.service-card {
+			display: flex;
+			flex-direction: column;
+			min-height: 215px;
+			padding: 21px;
+			cursor: pointer;
+			background: linear-gradient(180deg, #fffdfb 0%, #faf3ee 100%);
+			border: 1px solid var(--border);
+			border-radius: 15px;
+			box-shadow: var(--shadow-sm);
+			transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+		}
+		.service-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); border-color: rgba(134, 82, 96, .32); }
+		.service-card:active { transform: translateY(-1px); }
+		.service-card:focus-within { outline: 2px solid var(--rose); outline-offset: 2px; }
+		.service-card:hover .text-button { color: var(--rose-deep); text-decoration: underline; }
+		.service-icon {
+			display: grid;
+			width: 38px;
+			height: 38px;
+			place-items: center;
+			margin-bottom: 15px;
+			color: var(--rose-dark);
+			background: linear-gradient(135deg, #f3e2e4 0%, #e4c9ce 100%);
+			border: 1px solid rgba(134, 82, 96, .18);
+			border-radius: 11px;
+			box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6);
+			font-size: 18px;
+		}
+		.service-card h3 { margin: 0 0 8px; color: var(--ink); font-family: 'Playfair Display', Georgia, serif; font-size: 19px; font-weight: 600; }
+		.service-card p { margin: 0 0 17px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+		.service-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: auto; color: #4a3c3e; font-size: 12px; font-weight: 500; }
+		.service-meta strong { color: var(--rose-dark); font-size: 14px; }
+		.service-card .text-button { align-self: flex-start; padding: 12px 0 0; color: var(--rose-dark); background: none; border: 0; font-size: 12.5px; font-weight: 700; }
+		.service-card .text-button:hover, .stylist-card .text-button:hover { color: var(--rose-deep); text-decoration: underline; }
+		.stylists-section { background: linear-gradient(180deg, var(--white) 0%, #f5ece5 100%); }
+		.stylist-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px; margin-top: 28px; }
+		.stylist-card {
+			padding: 20px;
+			background: linear-gradient(160deg, #fffcf9 0%, #efe4dc 100%);
+			border: 1px solid var(--border);
+			border-radius: 15px;
+			box-shadow: var(--shadow-sm);
+			transition: transform .2s ease, box-shadow .2s ease;
+		}
+		.stylist-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+		.stylist-avatar {
+			display: grid;
+			width: 48px;
+			height: 48px;
+			place-items: center;
+			margin-bottom: 14px;
+			color: var(--white);
+			background: linear-gradient(135deg, #8f5866 0%, #5b2f3c 100%);
+			border-radius: 50%;
+			box-shadow: 0 6px 14px rgba(82, 40, 53, .26);
+			font-family: 'Playfair Display', Georgia, serif;
+			font-size: 16px;
+		}
+		.stylist-card h3 { margin: 0 0 5px; font-size: 15px; font-weight: 600; }
+		.stylist-card p { min-height: 36px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+		.stylist-card .text-button { margin-top: 12px; padding: 0; color: var(--rose-dark); background: transparent; border: 0; font-size: 12px; font-weight: 700; }
+		.booking-section { padding: 76px 24px; background: radial-gradient(circle at 82% 20%, rgba(134, 82, 96, .11), transparent 44%), linear-gradient(180deg, #eae0d8 0%, #ddd0c5 100%); }
+		.booking-layout { display: grid; grid-template-columns: .75fr 1.25fr; align-items: start; gap: 40px; }
+		.booking-lead { position: sticky; top: 24px; }
+		.booking-assurance {
+			display: flex;
+			gap: 12px;
+			margin-top: 23px;
+			padding: 15px;
+			color: #3e3133;
+			background: linear-gradient(145deg, rgba(255, 252, 249, .92) 0%, rgba(244, 233, 229, .88) 100%);
+			border: 1px solid var(--border);
+			border-radius: 12px;
+			box-shadow: var(--shadow-sm);
+			font-size: 12.5px;
+			line-height: 1.6;
+		}
+		.booking-price-note { font-size: 12.5px; }
+		.booking-assurance span:first-child { color: var(--rose-dark); font-size: 18px; }
+		.booking-card {
+			display: grid;
+			gap: 20px;
+			width: 100%;
+			padding: 25px;
+			background: linear-gradient(180deg, #fffdfa 0%, #faf3ee 100%);
+			border: 1px solid rgba(95, 52, 65, .17);
+			border-top: 3px solid var(--rose);
+			border-radius: 17px;
+			box-shadow: var(--shadow-md);
+		}
+		.booking-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+		.booking-title-row h2 { margin: 0; font-family: 'Playfair Display', Georgia, serif; font-size: 25px; font-weight: 600; }
+		.step-label { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+		.field-label { display: block; margin-bottom: 9px; font-size: 12.5px; font-weight: 700; }
+		.service-select, .stylist-select, .client-name {
+			width: 100%;
+			min-height: 43px;
+			padding: 0 12px;
+			color: var(--ink);
+			background: white;
+			border: 1px solid #d7c5c2;
+			border-radius: 9px;
+			box-shadow: inset 0 1px 2px rgba(56, 31, 39, .05);
+			font: inherit;
+			font-size: 13.5px;
+		}
+		.service-select:focus, .stylist-select:focus, .client-name:focus { outline: 2px solid #9d6876; outline-offset: 2px; border-color: var(--rose); }
+		.selected-service-note { min-height: 17px; margin: 7px 0 0; color: var(--muted); font-size: 12px; }
+		.booking-divider { height: 1px; background: #eee8e4; border: 0; }
+		.date-picker { position: relative; }
+		.date-trigger {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			width: 100%;
+			min-height: 48px;
+			padding: 0 14px;
+			color: var(--ink);
+			background: white;
+			border: 1px solid #e5dad6;
+			border-radius: 10px;
+			text-align: left;
+		}
+		.date-trigger:hover, .date-trigger[aria-expanded="true"] { border-color: #c8a5a7; }
+		.date-trigger-copy { display: grid; gap: 3px; }
+		.date-trigger-title { font-size: 12.5px; font-weight: 700; }
+		.date-trigger-value { color: var(--muted); font-size: 12px; }
+		.date-trigger-icon { color: var(--rose-dark); font-size: 18px; }
+		.date-calendar[hidden] { display: none; }
+		.date-calendar {
+			position: absolute;
+			top: calc(100% + 8px);
+			left: 0;
+			z-index: 5;
+			width: min(100%, 350px);
+			padding: 16px;
+			background: var(--white);
+			border: 1px solid #eadfdb;
+			border-radius: 14px;
+			box-shadow: 0 16px 38px rgba(64,45,42,.16);
+		}
+		.date-calendar-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+		.date-calendar-header strong { font-family: 'Playfair Display', Georgia, serif; font-size: 16px; font-weight: 500; }
+		.date-calendar-header button { width: 30px; height: 30px; color: #756c68; background: transparent; border: 0; border-radius: 50%; font-size: 19px; }
+		.date-calendar-header button:hover:not(:disabled) { background: var(--rose-soft); }
+		.date-calendar-header button:disabled { cursor: default; opacity: .35; }
+		.date-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; }
+		.date-weekday, .date-day, .date-empty { display: grid; min-width: 0; height: 36px; place-items: center; }
+		.date-weekday { color: var(--muted); font-size: 9px; font-weight: 700; }
+		.date-day { padding: 0; color: #615956; background: transparent; border: 0; border-radius: 50%; font-size: 11px; }
+		.date-day:hover:not(:disabled), .date-day.selected { color: white; background: var(--rose); }
+		.date-day:disabled { color: #c7bfbb; cursor: default; }
+		.date-day:focus-visible, .date-calendar-header button:focus-visible { outline: 2px solid var(--rose-dark); outline-offset: 2px; }
+		.date-calendar-hint { margin: 11px 0 0; color: var(--muted); font-size: 9px; text-align: center; }
+		.time-choice { position: relative; }
+		.time-choice input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+		.time-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+		.time-choice label { display: block; padding: 9px 13px; color: #3f3335; background: white; border: 1px solid #dfcfcc; border-radius: 8px; box-shadow: 0 2px 5px rgba(56, 31, 39, .04); cursor: pointer; font-size: 12px; font-weight: 500; transition: background .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease; }
+		.time-choice label:hover { border-color: var(--rose); }
+		.time-choice input:checked + label { color: white; background: linear-gradient(135deg, #8f5866 0%, #643543 100%); border-color: var(--rose-dark); box-shadow: 0 5px 12px rgba(82, 40, 53, .24); }
+		.booking-details { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+		.booking-submit { width: 100%; margin-top: 1px; }
+		.booking-footnote { margin: -10px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+		.reward-choice { display: flex; align-items: flex-start; gap: 9px; color: #3f3335; font-size: 12.5px; font-weight: 500; line-height: 1.5; }
+		.reward-choice input { width: 16px; height: 16px; flex: 0 0 auto; margin: 0; accent-color: var(--rose-dark); }
+		.booking-confirmation { padding: 13px 15px; color: #472932; background: linear-gradient(135deg, #f3e4e5 0%, #e9d4d7 100%); border: 1px solid rgba(134, 82, 96, .22); border-radius: 10px; font-size: 12.5px; line-height: 1.6; }
+		.site-footer { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 24px 24px; color: #f6eaec; background: linear-gradient(180deg, #3f242c 0%, #2d181e 100%); border-top: 1px solid rgba(255, 232, 236, .12); text-align: center; font-size: 12px; }
+		.admin-section { min-height: 75vh; padding-top: 42px; padding-bottom: 48px; background: radial-gradient(circle at 86% 12%, rgba(134, 82, 96, .1), transparent 44%), linear-gradient(180deg, #f2e9e2 0%, #e5d8cf 100%); }
+		.admin-section .section-inner { max-width: 1040px; }
+		.admin-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+		.admin-heading .section-title { font-size: clamp(28px, 3vw, 36px); }
+		.admin-heading .section-intro { margin-top: 8px; font-size: 12px; }
+		.admin-return-link { flex: 0 0 auto; padding-bottom: 5px; color: var(--rose-dark); font-size: 12.5px; font-weight: 600; }
+		.admin-return-link:hover { text-decoration: underline; }
+		.admin-card, .admin-metric { background: linear-gradient(180deg, #fffdfa 0%, #faf3ee 100%); border: 1px solid var(--border); border-radius: 15px; box-shadow: var(--shadow-sm); }
+		.admin-card { box-shadow: var(--shadow-md); }
+		.admin-toolbar { display: flex; align-items: center; padding-bottom: 12px; border-bottom: 1px solid rgba(95, 52, 65, .12); }
+		.admin-overview-container { padding: 14px 17px 17px; }
+		.admin-dashboard-welcome { display: grid; gap: 4px; max-width: 540px; margin-top: 8px; }
+		.admin-greeting { color: var(--rose-dark); font-size: 13.5px; font-weight: 700; line-height: 1.5; }
+		.admin-philippine-time, .admin-data-status { color: var(--muted); font-size: 12px; line-height: 1.5; }
+		.admin-toolbar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 16px; }
+		.admin-secondary-button {
+			min-height: 36px;
+			padding: 0 14px;
+			color: var(--rose-deep);
+			background: linear-gradient(180deg, #ffffff 0%, #f7ecea 100%);
+			border: 1px solid #d5bcc0;
+			border-radius: 22px;
+			box-shadow: 0 3px 8px rgba(56, 31, 39, .07), inset 0 1px 0 #ffffff;
+			font-size: 11.5px;
+			font-weight: 700;
+			transition: background .15s ease, border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+		}
+		.admin-secondary-button:hover { background: linear-gradient(180deg, #fffbfa 0%, #eedce0 100%); border-color: var(--rose); box-shadow: 0 5px 12px rgba(82, 40, 53, .13); transform: translateY(-1px); }
+		.admin-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 12px 0 0; }
+		.admin-metric { padding: 16px 17px; border-top: 3px solid var(--rose); }
+		.admin-metric span { display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
+		.admin-metric strong { display: block; margin-top: 7px; color: var(--rose-deep); font-family: 'Playfair Display', Georgia, serif; font-size: 25px; font-weight: 600; }
+		.admin-report-content { display: grid; gap: 16px; padding: 17px 18px; }
+		.admin-report-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+		.admin-report-upload { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; }
+		.admin-report-upload .field-label { margin: 0 0 7px; }
+		.admin-report-upload input[type="file"] { max-width: 100%; color: var(--muted); font: inherit; font-size: 12px; }
+		.admin-report-message { min-height: 16px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+		.admin-report-preview { padding: 12px; background: #f6ece8; border: 1px solid var(--border); border-radius: 9px; }
+		.admin-report-preview p { margin: 0 0 9px; font-size: 12px; line-height: 1.5; }
+		.admin-report-link { color: var(--rose-dark); font-weight: 700; }
+		.admin-template-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+		.admin-card { overflow: hidden; margin-top: 16px; }
+		.admin-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 18px; background: linear-gradient(180deg, #fdf8f5 0%, #f6ece7 100%); border-bottom: 1px solid rgba(95, 52, 65, .12); }
+		.admin-card-heading h3 { margin: 0; color: var(--rose-deep); font-family: 'Playfair Display', Georgia, serif; font-size: 20px; font-weight: 600; }
+		.admin-card-heading p { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+		.admin-table-wrap { overflow-x: auto; }
+		.admin-table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+		.admin-table th, .admin-table td { padding: 11px 14px; border-bottom: 1px solid #ece0da; font-size: 12px; }
+		.admin-table th { color: var(--rose-dark); background: #f7efeb; font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; }
+		.admin-table select, .admin-table input { min-height: 34px; padding: 0 8px; color: var(--ink); background: white; border: 1px solid #d7c5c2; border-radius: 7px; font: inherit; font-size: 12px; }
+		.admin-table input { width: 76px; }
+		.admin-tag { display: inline-block; padding: 5px 9px; color: var(--rose-deep); background: #eddbe0; border: 1px solid rgba(134, 82, 96, .18); border-radius: 20px; font-size: 9px; font-weight: 600; }
+		.admin-tag.low-stock { color: #7e3d19; background: #fae1cb; border-color: rgba(154, 84, 38, .22); }
+		.admin-tag.recognized { color: #214f34; background: #d6edde; border-color: rgba(47, 94, 66, .22); }
+		.admin-tag.unknown { color: #7e3d19; background: #fae1cb; border-color: rgba(154, 84, 38, .22); }
+		.rfid-section {
+			min-height: 70vh;
+			background: radial-gradient(circle at 85% 14%, rgba(134, 82, 96, .14), transparent 46%), linear-gradient(180deg, #eae0d8 0%, #dcd0c6 100%);
+		}
+		.rfid-live-card {
+			display: grid;
+			gap: 18px;
+			margin-top: 26px;
+			padding: 26px;
+			background: linear-gradient(180deg, #fffdfa 0%, #faf3ee 100%);
+			border: 1px solid rgba(95, 52, 65, .17);
+			border-top: 3px solid var(--rose);
+			border-radius: 17px;
+			box-shadow: var(--shadow-md);
+		}
+		.rfid-live-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid rgba(95, 52, 65, .12); }
+		.rfid-status-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 20px; background: #eddbe0; border: 1px solid rgba(134, 82, 96, .2); color: var(--rose-deep); font-size: 11px; font-weight: 600; }
+		.rfid-status-pill.ready { background: #d6edde; border-color: rgba(47, 94, 66, .24); color: #214f34; }
+		.rfid-status-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+		.rfid-scan-readout {
+			display: grid;
+			gap: 8px;
+			padding: 22px;
+			background: linear-gradient(135deg, #f6ece8 0%, #ebd8dc 100%);
+			border: 1px solid rgba(134, 82, 96, .2);
+			border-radius: 13px;
+			box-shadow: inset 0 2px 6px rgba(67, 34, 44, .06);
+		}
+		.rfid-scan-readout h3 { margin: 0; color: var(--rose-deep); font-family: 'Playfair Display', Georgia, serif; font-size: 25px; font-weight: 600; }
+		.rfid-scan-readout p { margin: 0; color: #3f3335; font-size: 13.5px; line-height: 1.6; }
+		.rfid-uid-code { display: inline-block; padding: 3px 8px; background: var(--white); border: 1px solid rgba(134, 82, 96, .25); border-radius: 6px; box-shadow: 0 1px 3px rgba(56, 31, 39, .06); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; letter-spacing: .5px; color: var(--rose-deep); font-weight: 600; }
+		.rfid-live-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+		.admin-rfid-content { display: grid; gap: 16px; padding: 17px 18px; }
+		.admin-rfid-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; background: linear-gradient(135deg, #f6ece8 0%, #eedee1 100%); border: 1px solid rgba(134, 82, 96, .18); border-radius: 10px; font-size: 11px; }
+		.admin-rfid-form { display: grid; grid-template-columns: 1fr 1fr 120px auto; align-items: end; gap: 10px; }
+		.admin-rfid-form .field-label { margin-bottom: 6px; }
+		.admin-rfid-form input { width: 100%; min-height: 38px; padding: 0 11px; color: var(--ink); background: white; border: 1px solid #e5dad6; border-radius: 8px; font: inherit; font-size: 11px; }
+		.admin-rfid-subheading { margin: 4px 0 0; font-size: 11px; font-weight: 700; color: var(--rose-dark); text-transform: uppercase; letter-spacing: .8px; }
+		@media (max-width: 680px) { .admin-rfid-form { grid-template-columns: 1fr; } }
+		.admin-empty, .admin-message { padding: 20px 22px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+		.admin-login-card { width: min(100%, 390px); margin: 22px auto; padding: 23px; border-radius: 17px; box-shadow: 0 14px 36px rgba(82,61,55,.08); }
+		.admin-login-card > .admin-card-heading { padding-bottom: 15px !important; }
+		.admin-login-card > .admin-card-heading h3 { font-size: 20px; }
+		.admin-login-card .field-label { margin-top: 17px; }
+		.admin-login-card input { width: 100%; min-height: 40px; padding: 0 11px; color: var(--ink); background: white; border: 1px solid #e5dad6; border-radius: 9px; font: inherit; font-size: 12px; }
+		.admin-login-card .pill-button { width: 100%; margin-top: 17px; }
+		.admin-form-message { min-height: 18px; margin: 12px 0 0; color: var(--rose-dark); font-size: 11px; }
+		.admin-warning { margin: 15px 0 0; padding: 11px 13px; color: #765c3b; background: #fbf4e9; border-radius: 9px; font-size: 10px; line-height: 1.6; }
+		.admin-hidden { display: none !important; }
+		.toast {
+			position: fixed;
+			right: 22px;
+			bottom: 22px;
+			z-index: 10;
+			max-width: min(360px, calc(100vw - 44px));
+			padding: 13px 17px;
+			color: white;
+			background: #49383b;
+			border-radius: 10px;
+			box-shadow: 0 10px 30px rgba(52,39,36,.2);
+			font-size: 12px;
+			opacity: 0;
+			pointer-events: none;
+			transform: translateY(10px);
+			transition: opacity .2s ease, transform .2s ease;
+		}
+		.toast.show { opacity: 1; transform: translateY(0); }
+		@media (max-width: 680px) {
+			.site-footer { flex-wrap: wrap; gap: 7px 10px; padding: 19px 16px; }
+			.admin-section { padding: 36px 16px 42px; }
+			.admin-heading { align-items: flex-start; flex-direction: column; gap: 10px; }
+			.admin-heading .section-intro { margin-top: 7px; }
+			.admin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+			.admin-metric { padding: 13px; }
+			.admin-metric strong { font-size: 21px; }
+			.admin-overview-container { padding: 13px; }
+			.admin-toolbar-actions { gap: 12px; }
+			.admin-secondary-button { min-height: 33px; padding: 0 10px; }
+			.admin-card-heading { padding: 14px; }
+			.admin-table th, .admin-table td { padding: 10px; }
+			.admin-login-card { padding: 20px; }
+		}
+		@media (max-width: 900px) {
+			.site-header { height: 78px; padding: 0 24px; }
+			.brand { min-width: 132px; }
+			.brand-name { font-size: 23px; }
+			.main-nav { gap: clamp(10px, 1.8vw, 18px); margin: 0 12px; font-size: 14px; }
+			.header-actions { gap: 10px; }
+			.header-actions > .pill-button { gap: 8px; padding: 0 14px; }
+			.page-section { padding: 58px 22px; }
+			.about-layout { gap: 30px; }
+			.booking-layout { grid-template-columns: .8fr 1.2fr; gap: 22px; }
+			.home-service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+			.home-step3-layout { grid-template-columns: 1fr; }
+			.stylist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+			.admin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+		}
+		@media (max-width: 680px) {
+			.site-header { height: 72px; padding: 0 18px; }
+			.brand { min-width: 0; }
+			.brand-name { font-size: 21px; letter-spacing: 1px; }
+			.main-nav { display: none; }
+			.quick-menu {
+				top: 68px;
+				right: 16px;
+				left: 16px;
+				width: auto;
+			}
+			.header-actions { gap: 9px; }
+			.header-actions > .pill-button { min-height: 40px; padding: 0 12px; font-size: 10px; }
+			.menu-toggle { width: 40px; height: 40px; }
+			.page-section { padding: 48px 18px; }
+			.about-layout, .booking-layout { grid-template-columns: 1fr; gap: 24px; }
+			.about-details { grid-template-columns: 1fr; }
+			.loyalty-section { padding-top: 28px; padding-bottom: 34px; }
+			.loyalty-promo { grid-template-columns: 1fr; gap: 20px; padding: 26px 23px; }
+			.loyalty-promo .pill-button { justify-self: start; }
+			.service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+			.flow-stepper { grid-template-columns: 1fr; }
+			.home-stylist-grid { grid-template-columns: 1fr; }
+			.payment-method-grid { grid-template-columns: 1fr; }
+			.section-heading-row { align-items: flex-start; flex-direction: column; gap: 10px; }
+			.booking-section { padding: 52px 16px; }
+			.booking-lead { position: static; }
+			.booking-card { gap: 16px; padding: 19px; }
+			.admin-toolbar { align-items: flex-start; }
+		}
+		@media (max-width: 380px) {
+			.header-actions > .pill-button { gap: 5px; padding: 0 9px; font-size: 9px; }
+			.menu-toggle { width: 36px; height: 36px; }
+			.about-details, .service-grid, .home-service-grid, .stylist-grid, .booking-details { grid-template-columns: 1fr; }
+			.booking-card { padding: 15px; }
+		}
+		@media (prefers-reduced-motion: reduce) {
+			*, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+		}
+	</style>
+</head>
+<body>
+	<header class="site-header">
+		<a class="brand" href="#home" aria-label="Jen's Salon home">
+			<span class="brand-name">Jen's Salon</span>
+		</a>
+		<nav class="main-nav" id="main-navigation" aria-label="Main navigation">
+			<a href="#home" aria-current="page">Home</a>
+			<a href="#services">Services</a>
+			<a href="#stylists">Stylists</a>
+			<a href="#gallery">Gallery</a>
+			<a href="#about">About Us</a>
+			<a href="#booking">Book</a>
+			<a href="#rfid">RFID</a>
+		</nav>
+		<div class="header-actions">
+			<button class="menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="quick-menu">☰</button>
+		</div>
+		<div class="quick-menu" id="quick-menu" role="region" aria-label="Quick navigation menu" hidden>
+			<div class="quick-menu-links">
+				<a href="#home">Home</a>
+				<a href="#services">Services</a>
+				<a href="#stylists">Stylists</a>
+				<a href="#gallery">Gallery</a>
+				<a href="#about">About Us</a>
+				<a href="#booking">Book an Appointment</a>
+				<a href="#rfid">RFID Check-in</a>
+			</div>
+			<hr class="quick-menu-divider" />
+			<div class="quick-menu-info">
+				<a href="tel:+639750393405">09750393405</a>
+				<span>General Siongco St., Corner Valdez St., Kalawag 2, Isulan, Sultan Kudarat</span>
+			</div>
+		</div>
+	</header>
+
+	<main id="home">
+		<section class="hero page-view" data-page="home" aria-label="Jen's Salon">
+			<div class="hero-visual">
+				<img src="client-portal-banner.jpg?v=2" alt="Salon banner: Where beauty meets artistry. Your best look, every day. Book your appointment or explore services." />
+			</div>
+		</section>
+		<section class="page-section home-flow-section page-view" id="home-booking-flow" data-page="home" aria-labelledby="home-flow-title">
+			<div class="section-inner">
+				<div class="section-heading-row" style="margin-bottom: 0;">
+					<div>
+						<p class="section-kicker">Quick Salon Booking</p>
+						<h2 class="section-title" id="home-flow-title">Book your visit in 3 easy steps.</h2>
+						<p class="section-intro">Pick your service, choose your stylist, then select your schedule and payment method—all right here.</p>
+					</div>
+				</div>
+				<div class="flow-stepper" id="home-flow-stepper" role="tablist" aria-label="Booking steps">
+					<button class="flow-step active" type="button" data-flow-step="1" aria-selected="true">
+						<span class="flow-step-num">1</span>
+						<span class="flow-step-copy">
+							<span class="flow-step-title">1. Service</span>
+							<span class="flow-step-value" id="home-stepper-service">Choose a service</span>
+						</span>
+					</button>
+					<button class="flow-step" type="button" data-flow-step="2" aria-selected="false" disabled>
+						<span class="flow-step-num">2</span>
+						<span class="flow-step-copy">
+							<span class="flow-step-title">2. Stylist</span>
+							<span class="flow-step-value" id="home-stepper-stylist">Pick your stylist</span>
+						</span>
+					</button>
+					<button class="flow-step" type="button" data-flow-step="3" aria-selected="false" disabled>
+						<span class="flow-step-num">3</span>
+						<span class="flow-step-copy">
+							<span class="flow-step-title">3. Payment &amp; Schedule</span>
+							<span class="flow-step-value" id="home-stepper-payment">Cash or GCash</span>
+						</span>
+					</button>
+				</div>
+
+				<div class="flow-panel" id="home-step-1">
+					<div class="flow-filter-row" id="home-service-filters" role="group" aria-label="Filter services by category"></div>
+					<div class="home-service-grid" id="home-service-grid"></div>
+				</div>
+
+				<div class="flow-panel" id="home-step-2" hidden>
+					<div class="home-step-context">
+						<span id="home-step2-context">Selected service</span>
+						<button class="home-change-btn" type="button" id="home-back-to-services">Change service</button>
+					</div>
+					<div class="home-stylist-grid" id="home-stylist-grid"></div>
+				</div>
+
+				<div class="flow-panel" id="home-step-3" hidden>
+					<div class="home-step3-layout">
+						<aside class="home-summary-card" aria-label="Selected booking summary">
+							<h3>Booking summary</h3>
+							<div class="home-summary-row">
+								<div>
+									<span class="home-summary-label">Service</span>
+									<span class="home-summary-val" id="home-summary-service">—</span>
+									<span class="home-summary-sub" id="home-summary-price"></span>
+								</div>
+								<button class="home-change-btn" type="button" data-home-goto="1">Change</button>
+							</div>
+							<div class="home-summary-row">
+								<div>
+									<span class="home-summary-label">Stylist</span>
+									<span class="home-summary-val" id="home-summary-stylist">—</span>
+									<span class="home-summary-sub" id="home-summary-stylist-role"></span>
+								</div>
+								<button class="home-change-btn" type="button" data-home-goto="2">Change</button>
+							</div>
+							<div class="home-summary-row">
+								<div>
+									<span class="home-summary-label">Schedule</span>
+									<span class="home-summary-val" id="home-summary-schedule">Select date &amp; time</span>
+								</div>
+							</div>
+							<div class="home-summary-row">
+								<div>
+									<span class="home-summary-label">Payment method</span>
+									<span class="home-summary-val" id="home-summary-payment">Cash at Salon</span>
+								</div>
+							</div>
+						</aside>
+
+						<form class="booking-card" id="home-booking-form">
+							<div class="booking-title-row"><h2>Schedule &amp; payment</h2><span class="step-label">Step 3 of 3</span></div>
+							<div class="booking-details">
+								<div>
+									<label class="field-label" for="home-appointment-date">Preferred date</label>
+									<input class="client-name" id="home-appointment-date" name="homeAppointmentDate" type="date" required />
+								</div>
+								<div>
+									<label class="field-label" for="home-client-name">Your name</label>
+									<input class="client-name" id="home-client-name" name="homeClientName" type="text" autocomplete="name" placeholder="Name for your booking" required />
+								</div>
+							</div>
+							<div>
+								<span class="field-label" id="home-time-label">Select a time</span>
+								<div class="time-grid" id="home-time-options" role="group" aria-labelledby="home-time-label"></div>
+							</div>
+							<div>
+								<span class="field-label" id="home-payment-label">Payment method</span>
+								<div class="payment-method-grid" role="radiogroup" aria-labelledby="home-payment-label">
+									<div class="payment-choice">
+										<input id="home-pay-cash" type="radio" name="homePaymentMethod" value="cash" checked />
+										<label for="home-pay-cash"><strong>Cash at Salon</strong><span>Pay in person after your visit</span></label>
+									</div>
+									<div class="payment-choice">
+										<input id="home-pay-gcash" type="radio" name="homePaymentMethod" value="gcash" />
+										<label for="home-pay-gcash"><strong>GCash</strong><span>Pay via GCash wallet transfer</span></label>
+									</div>
+								</div>
+								<p class="payment-gcash-note" id="home-payment-gcash-note" hidden>GCash: <strong>09750393405</strong> (Jen's Salon) — please confirm your final total with your stylist before sending.</p>
+							</div>
+							<label class="reward-choice"><input id="home-apply-reward" name="homeReward" type="checkbox" value="LOYAL10" /> <span id="home-reward-choice-label">Use my 250-point reward for 10% off (380 points available)</span></label>
+							<button class="pill-button booking-submit" type="submit">Confirm appointment request</button>
+							<p class="booking-footnote">Times shown are sample preferences. The salon will confirm availability and final service pricing with you.</p>
+							<div class="booking-confirmation" id="home-booking-confirmation" role="status" aria-live="polite" hidden></div>
+						</form>
+					</div>
+				</div>
+			</div>
+		</section>
+		<section class="page-section about-section page-view" id="about" data-page="about">
+			<div class="section-inner about-layout">
+				<div>
+					<p class="section-kicker">Welcome to Jen's Salon</p>
+					<h1 class="section-title">A little time for you.<br />A look that feels like you.</h1>
+					<p class="section-intro">At Jen's Salon, we pair thoughtful consultations with skilled beauty professionals and quality products. From a fresh signature cut to a complete occasion look, your visit is made personal from the start.</p>
+					<p class="section-intro"><span aria-hidden="true">📞</span> For more information, please contact this number: <a href="tel:+639750393405">09750393405</a>.</p>
+					<p class="about-location"><span class="about-location-icon" aria-hidden="true">📍</span><span>General Siongco St., Corner Valdez St., Kalawag 2, Isulan, Sultan Kudarat</span></p>
+				</div>
+				<div class="about-details">
+					<article class="detail-card">
+						<span class="detail-icon" aria-hidden="true">
+							<svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.6L3 20.5l1.4-5.2A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8.5 11.5h7"/><path d="M8.5 8.5h4.5"/></svg>
+						</span>
+						<div class="detail-copy">
+							<div class="detail-head">
+								<strong>A considered consultation</strong>
+								<span class="detail-index" aria-hidden="true">01</span>
+							</div>
+							<p>Talk through your style, hair goals, and service details with your stylist before your appointment begins.</p>
+						</div>
+					</article>
+					<article class="detail-card">
+						<span class="detail-icon" aria-hidden="true">
+							<svg viewBox="0 0 24 24"><path d="M12 3l2.1 5.9L20 11l-5.9 2.1L12 19l-2.1-5.9L4 11l5.9-2.1L12 3Z"/><path d="M18.5 4.5l.6 1.9 1.9.6-1.9.6-.6 1.9-.6-1.9-1.9-.6 1.9-.6.6-1.9Z"/></svg>
+						</span>
+						<div class="detail-copy">
+							<div class="detail-head">
+								<strong>One welcoming salon</strong>
+								<span class="detail-index" aria-hidden="true">02</span>
+							</div>
+							<p>Hair services, occasion makeup, and waxing come together at Jen's Salon.</p>
+						</div>
+					</article>
+					<article class="detail-card">
+						<span class="detail-icon" aria-hidden="true">
+							<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3.2v3.6"/><path d="M16 3.2v3.6"/><path d="M3.5 9.8h17"/><path d="M9.2 14.8l1.9 1.9 3.8-4"/></svg>
+						</span>
+						<div class="detail-copy">
+							<div class="detail-head">
+								<strong>Made to feel effortless</strong>
+								<span class="detail-index" aria-hidden="true">03</span>
+							</div>
+							<p>Choose your service, stylist, date, and preferred time in one simple booking request.</p>
+						</div>
+					</article>
+				</div>
+			</div>
+		</section>
+
+		<section class="page-section loyalty-section page-view" id="offers" data-page="about" aria-labelledby="loyalty-title">
+			<div class="section-inner loyalty-promo">
+				<div>
+					<p class="section-kicker">A little thank-you for coming back</p>
+					<h2 class="section-title" id="loyalty-title">Your visits come with perks.</h2>
+					<p class="loyalty-copy" id="portal-loyalty-copy">You have <strong>380 loyalty points</strong>. Redeem 250 points for <strong>10% off your next visit</strong>—the same reward available through the salon loyalty program. Select your service to ask about applying your reward.</p>
+					<div class="loyalty-points"><span class="points-number" id="portal-loyalty-number">380</span><span class="points-caption">POINTS IN YOUR<br />CLIENT PORTAL</span></div>
+				</div>
+				<button class="pill-button book-action" id="book-with-reward" type="button">Book with your reward</button>
+			</div>
+		</section>
+
+		<section class="page-section services-section page-view" id="services" data-page="services" aria-labelledby="services-title">
+			<div class="section-inner">
+				<div class="section-heading-row">
+					<div>
+						<p class="section-kicker">Find your next favourite</p>
+						<h2 class="section-title" id="services-title">Hair, makeup &amp; waxing</h2>
+					</div>
+					<p class="service-note">Minimum prices in PHP. Rebonding, keratin, Brazilian, and color pricing may vary with hair length and product use; we’ll confirm the total before service.</p>
+				</div>
+				<div id="service-categories"></div>
+			</div>
+		</section>
+
+		<section class="page-section stylists-section page-view" id="stylists" data-page="stylists" aria-labelledby="stylists-title">
+			<div class="section-inner">
+				<p class="section-kicker">Meet the team</p>
+				<h2 class="section-title" id="stylists-title">Good hands, thoughtful care.</h2>
+				<p class="section-intro">Choose your preferred stylist. Jennet provides hair and makeup services; Gideon and Shane assist with hair services.</p>
+				<div class="stylist-grid">
+					<article class="stylist-card"><div class="stylist-avatar" aria-hidden="true">JC</div><h3>Jennet Cariño</h3><p>Stylist · All hair services &amp; makeup</p><button class="text-button stylist-book" type="button" data-stylist="jennet">Book with Jennet</button></article>
+					<article class="stylist-card"><div class="stylist-avatar" aria-hidden="true">GC</div><h3>Gideon Cariño</h3><p>Assistant hairdresser · Hair services</p><button class="text-button stylist-book" type="button" data-stylist="gideon">Book with Gideon</button></article>
+					<article class="stylist-card"><div class="stylist-avatar" aria-hidden="true">SC</div><h3>Shane Cariño</h3><p>Assistant hairdresser · Hair services</p><button class="text-button stylist-book" type="button" data-stylist="shane">Book with Shane</button></article>
+				</div>
+			</div>
+		</section>
+
+		<section class="page-section page-view" id="gallery" data-page="gallery" aria-label="Salon gallery">
+		</section>
+
+		<section class="booking-section page-view" id="booking" data-page="booking" aria-labelledby="booking-title">
+			<div class="section-inner booking-layout">
+				<div class="booking-lead">
+					<p class="section-kicker">Your next visit starts here</p>
+					<h2 class="section-title" id="booking-title">Find a time that works for you.</h2>
+					<p class="section-intro">Choose a service, stylist, date, and preferred time. We’ll prepare your request so the salon can confirm availability.</p>
+					<div class="booking-assurance"><span aria-hidden="true">✦</span><span><strong>Easy, no-pressure booking.</strong><br />Your time is a request until the salon confirms the appointment.</span></div>
+					<p class="section-intro booking-price-note">Listed prices are minimum rates in PHP. The salon will confirm your total after consultation.</p>
+				</div>
+				<form class="booking-card" id="booking-form">
+					<div class="booking-title-row"><h2>Request an appointment</h2><span class="step-label">About 1 minute</span></div>
+					<div>
+						<label class="field-label" for="service-select">1. Choose a service</label>
+						<select class="service-select" id="service-select" name="service" required>
+							<option value="">Select your salon service</option>
+						</select>
+						<p class="selected-service-note" id="selected-service-note" aria-live="polite"></p>
+					</div>
+					<hr class="booking-divider" />
+					<div>
+						<span class="field-label" id="date-label">2. Pick a date</span>
+						<input id="appointment-date" name="appointmentDate" type="hidden" />
+						<div class="date-picker">
+							<button class="date-trigger" id="date-trigger" type="button" aria-expanded="false" aria-controls="date-calendar">
+								<span class="date-trigger-copy"><span class="date-trigger-title">Pick a date</span><span class="date-trigger-value" id="selected-date-label">Select your preferred date</span></span>
+								<span class="date-trigger-icon" aria-hidden="true">▦</span>
+							</button>
+							<div class="date-calendar" id="date-calendar" hidden>
+								<div class="date-calendar-header">
+									<button type="button" id="previous-month" aria-label="Previous month">‹</button>
+									<strong id="month-label" aria-live="polite"></strong>
+									<button type="button" id="next-month" aria-label="Next month">›</button>
+								</div>
+								<div class="date-calendar-grid" id="date-calendar-grid" aria-label="Choose an appointment date"></div>
+								<p class="date-calendar-hint">Choose any available date to continue.</p>
+							</div>
+						</div>
+					</div>
+					<div>
+						<span class="field-label" id="time-label">3. Select a time</span>
+						<div class="time-grid" id="time-options" role="group" aria-labelledby="time-label"></div>
+					</div>
+					<div class="booking-details">
+						<div>
+							<label class="field-label" for="stylist-select">Preferred stylist</label>
+							<select class="stylist-select" id="stylist-select" name="stylist" required>
+								<option value="">Choose a stylist</option>
+							</select>
+						</div>
+						<div>
+							<label class="field-label" for="client-name">Your name</label>
+							<input class="client-name" id="client-name" name="clientName" type="text" autocomplete="name" placeholder="Name for your booking" required />
+						</div>
+					</div>
+					<div>
+						<span class="field-label" id="booking-payment-label">4. Payment method</span>
+						<div class="payment-method-grid" role="radiogroup" aria-labelledby="booking-payment-label">
+							<div class="payment-choice">
+								<input id="booking-pay-cash" type="radio" name="paymentMethod" value="cash" checked />
+								<label for="booking-pay-cash"><strong>Cash at Salon</strong><span>Pay in person after your visit</span></label>
+							</div>
+							<div class="payment-choice">
+								<input id="booking-pay-gcash" type="radio" name="paymentMethod" value="gcash" />
+								<label for="booking-pay-gcash"><strong>GCash</strong><span>Pay via GCash wallet transfer</span></label>
+							</div>
+						</div>
+						<p class="payment-gcash-note" id="booking-payment-gcash-note" hidden>GCash: <strong>09750393405</strong> (Jen's Salon) — please confirm your final total with your stylist before sending.</p>
+					</div>
+					<label class="reward-choice"><input id="apply-reward" name="reward" type="checkbox" value="LOYAL10" /> <span id="reward-choice-label">Use my 250-point reward for 10% off (380 points available)</span></label>
+					<button class="pill-button booking-submit" type="submit">Request my appointment</button>
+					<p class="booking-footnote">Times shown are sample preferences. The salon will confirm availability and final service pricing with you.</p>
+					<div class="booking-confirmation" id="booking-confirmation" role="status" aria-live="polite" hidden></div>
+				</form>
+			</div>
+		</section>
+		<section class="page-section rfid-section page-view" id="rfid" data-page="rfid" aria-labelledby="rfid-title" hidden>
+			<div class="section-inner">
+				<p class="section-kicker">ESP32 RFID Reader</p>
+				<h1 class="section-title" id="rfid-title">RFID Card Check-in</h1>
+				<p class="section-intro">Tap a client RFID card on the ESP32 reader to check in. This screen refreshes automatically every 3 seconds when open.</p>
+				<div class="rfid-live-card">
+					<div class="rfid-scan-readout" id="rfid-scan-readout" role="status" aria-live="polite">
+						<h3>Waiting for an RFID tap…</h3>
+						<p>Present a card to the MFRC522 reader connected to your ESP32.</p>
+					</div>
+					<div class="rfid-live-actions">
+						<button class="pill-button" id="rfid-book-client" type="button" hidden>Book for this client</button>
+					</div>
+				</div>
+				<div class="loyalty-promo" id="rfid-loyalty-card" style="margin-top:22px" hidden>
+					<div>
+						<p class="section-kicker">A little thank-you for coming back</p>
+						<h2 class="section-title">Your visits come with perks.</h2>
+						<p class="loyalty-copy" id="rfid-loyalty-copy"></p>
+						<div class="loyalty-points"><span class="points-number" id="rfid-loyalty-number">0</span><span class="points-caption">POINTS IN YOUR<br />CLIENT PORTAL</span></div>
+					</div>
+					<button class="pill-button" id="rfid-book-with-reward" type="button">Book with your reward</button>
+				</div>
+			</div>
+		</section>
+		<section class="page-section admin-section page-view" id="admin" data-page="admin" aria-labelledby="admin-title" hidden>
+			<div class="section-inner">
+				<div class="admin-heading">
+					<div>
+						<p class="section-kicker">Salon operations</p>
+						<h1 class="section-title" id="admin-title">Admin Dashboard</h1>
+						<div class="admin-dashboard-welcome">
+							<div class="admin-greeting">Welcome back, Admin! Your salon dashboard is ready to help you manage appointments, clients, and growth today.</div>
+							<time class="admin-philippine-time" id="admin-philippine-time"></time>
+							<div class="admin-data-status" id="admin-last-updated" role="status" aria-live="polite"></div>
+						</div>
+					</div>
+					<a class="admin-return-link" href="client-dashboard.html">Back to client portal</a>
+				</div>
+				<div id="admin-login-view" class="admin-card admin-login-card">
+					<div class="admin-card-heading"><div><h3>Administrator sign in</h3><p>Sign in to manage salon operations.</p></div></div>
+					<form id="admin-login-form">
+						<label class="field-label" for="admin-username">Username</label>
+						<input id="admin-username" name="username" autocomplete="username" required />
+						<label class="field-label" for="admin-password">Password</label>
+						<input id="admin-password" name="password" type="password" autocomplete="current-password" required />
+						<button class="pill-button" type="submit">Sign in</button>
+						<p class="admin-form-message" id="admin-login-message" role="status" aria-live="polite"></p>
+						<p class="admin-warning">Initial sign-in: <strong>admin</strong> / <strong>1234</strong>. Change this password after signing in.</p>
+					</form>
+				</div>
+				<div id="admin-dashboard-view" class="admin-hidden">
+					<div class="admin-toolbar-actions" role="group" aria-label="Account actions">
+						<button class="admin-secondary-button" id="admin-jump-rfid" type="button">RFID settings</button>
+						<button class="admin-secondary-button" id="admin-change-password" type="button">Change password</button>
+						<button class="admin-secondary-button" id="admin-logout" type="button">Sign out</button>
+					</div>
+					<section class="admin-card admin-overview-container" aria-labelledby="admin-overview-title">
+						<div class="admin-toolbar">
+							<strong id="admin-overview-title">Salon overview</strong>
+						</div>
+						<div class="admin-grid" id="admin-metrics"></div>
+					</section>
+					<section class="admin-card" aria-labelledby="admin-reports-title">
+						<div class="admin-card-heading"><div><h3 id="admin-reports-title">Reports</h3><p>Download a current bookings, income, and inventory report, or upload a report file.</p></div></div>
+						<div class="admin-report-content">
+							<div class="admin-report-actions" aria-label="Download reports">
+								<button class="admin-secondary-button" id="admin-report-excel" type="button" disabled>Excel (.xlsx)</button>
+								<button class="admin-secondary-button" id="admin-report-word" type="button" disabled>Word</button>
+								<button class="admin-secondary-button" id="admin-report-pdf" type="button" disabled>PDF</button>
+							</div>
+							<p class="admin-template-note">Excel downloads as .xlsx and Word as .docx. PDF opens the print dialog; choose “Save as PDF.” To import rows, fill in the CSV template and upload it. Word, PDF, and .xls/.xlsx uploads are kept in the archive only.</p>
+							<form class="admin-report-upload" id="admin-report-upload-form">
+								<div>
+									<label class="field-label" for="admin-report-file">Upload a report (Word, PDF, or Excel)</label>
+									<input id="admin-report-file" name="report" type="file" accept=".doc,.docx,.pdf,.xls,.xlsx,.csv" required />
+								</div>
+								<button class="admin-secondary-button" id="admin-report-upload-button" type="submit">Upload report</button>
+							</form>
+							<p class="admin-report-message" id="admin-report-message" role="status" aria-live="polite"></p>
+							<div class="admin-report-preview" id="admin-report-preview" hidden>
+								<p id="admin-report-preview-message"></p>
+								<button class="admin-secondary-button" id="admin-report-import" type="button" hidden>Import CSV rows</button>
+							</div>
+							<div class="admin-table-wrap">
+								<table class="admin-table">
+									<thead><tr><th>Uploaded report</th><th>Type</th><th>Uploaded</th><th>Import status</th><th>Download</th></tr></thead>
+									<tbody id="admin-reports"></tbody>
+								</table>
+							</div>
+						</div>
+					</section>
+					<section class="admin-card" aria-labelledby="admin-bookings-title">
+						<div class="admin-card-heading"><div><h3 id="admin-bookings-title">Recent bookings</h3><p>Updates automatically in real time and auto-saves changes. Income counts bookings marked paid.</p></div></div>
+						<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Client</th><th>Service / stylist</th><th>Appointment</th><th>Price</th><th>Status</th><th>Payment</th><th>Auto-save</th></tr></thead><tbody id="admin-bookings"></tbody></table></div>
+					</section>
+					<section class="admin-card" id="admin-rfid-section" aria-labelledby="admin-rfid-title">
+						<div class="admin-card-heading">
+							<div>
+								<h3 id="admin-rfid-title">RFID reader &amp; client cards</h3>
+								<p>Register client RFID cards and monitor live scans from your ESP32 MFRC522 reader.</p>
+							</div>
+							<span class="rfid-status-pill" id="admin-rfid-status"><span class="rfid-status-dot" aria-hidden="true"></span><span>Checking…</span></span>
+						</div>
+						<div class="admin-rfid-content">
+							<div class="admin-rfid-banner">
+								<div id="admin-rfid-latest">No RFID card scans recorded yet.</div>
+								<div class="rfid-live-actions">
+									<button class="admin-secondary-button" id="admin-rfid-use-latest" type="button" hidden>Use latest UID</button>
+									<button class="admin-secondary-button" id="admin-rfid-refresh" type="button">Refresh scans</button>
+								</div>
+							</div>
+							<form class="admin-rfid-form" id="admin-rfid-register-form">
+								<div>
+									<label class="field-label" for="admin-rfid-client-name">Client name</label>
+									<input id="admin-rfid-client-name" name="name" type="text" maxlength="120" placeholder="e.g. Maria Santos" required />
+								</div>
+								<div>
+									<label class="field-label" for="admin-rfid-card-uid">RFID card UID (hex)</label>
+									<input id="admin-rfid-card-uid" name="rfid_uid" type="text" maxlength="32" placeholder="Tap card or enter e.g. 04A1B2C3" required />
+								</div>
+								<div>
+									<label class="field-label" for="admin-rfid-points">Starting points</label>
+									<input id="admin-rfid-points" name="loyalty_points" type="number" min="0" max="1000000" step="1" value="0" />
+								</div>
+								<button class="admin-secondary-button" id="admin-rfid-register-button" type="submit">Register card</button>
+							</form>
+							<p class="admin-report-message" id="admin-rfid-message" role="status" aria-live="polite"></p>
+							<h4 class="admin-rfid-subheading">Registered RFID clients</h4>
+							<div class="admin-table-wrap">
+								<table class="admin-table">
+									<thead><tr><th>Client</th><th>Card UID</th><th>Loyalty points</th><th>Status</th><th>Added</th><th>Actions</th></tr></thead>
+									<tbody id="admin-rfid-clients"></tbody>
+								</table>
+							</div>
+							<h4 class="admin-rfid-subheading">Recent RFID scans</h4>
+							<div class="admin-table-wrap">
+								<table class="admin-table">
+									<thead><tr><th>Card UID</th><th>Client</th><th>Result</th><th>Scanned</th><th>Quick action</th></tr></thead>
+									<tbody id="admin-rfid-scans"></tbody>
+								</table>
+							</div>
+						</div>
+					</section>
+					<section class="admin-card" aria-labelledby="admin-products-title">
+						<div class="admin-card-heading"><div><h3 id="admin-products-title">Product inventory</h3><p>Low-stock reminders appear at or below each product's threshold.</p></div></div>
+						<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>In stock</th><th>Threshold</th><th>Reminder</th><th>Update</th></tr></thead><tbody id="admin-products"></tbody></table></div>
+					</section>
+					<form id="admin-password-form" class="admin-card admin-login-card admin-hidden">
+						<h3 style="margin-top:0;font-family:'Playfair Display',Georgia,serif;font-weight:500">Change admin password</h3>
+						<label class="field-label" for="admin-current-password">Current password</label><input id="admin-current-password" name="currentPassword" type="password" autocomplete="current-password" required />
+						<label class="field-label" for="admin-new-password">New password (at least 8 characters)</label><input id="admin-new-password" name="newPassword" type="password" autocomplete="new-password" minlength="8" required />
+						<button class="pill-button" type="submit">Update password</button>
+						<p class="admin-form-message" id="admin-password-message" role="status" aria-live="polite"></p>
+					</form>
+				</div>
+			</div>
+		</section>
+	</main>
+
+	<footer class="site-footer" id="contact">
+		<span>Jen's Salon · General Siongco St., Corner Valdez St., Kalawag 2, Isulan, Sultan Kudarat</span>
+	</footer>
+
+	<div class="toast" role="status" aria-live="polite"></div>
+
+	<script>
+		const toast = document.querySelector('.toast');
+		const menuToggle = document.querySelector('.menu-toggle');
+		const navigation = document.querySelector('.main-nav');
+		const quickMenu = document.querySelector('#quick-menu');
+		const brandLink = document.querySelector('.brand');
+		const isAdminPath = () => /\/admin\/?$/i.test(window.location.pathname);
+		const serviceSelect = document.querySelector('#service-select');
+		const stylistSelect = document.querySelector('#stylist-select');
+		const dateInput = document.querySelector('#appointment-date');
+		const dateTrigger = document.querySelector('#date-trigger');
+		const dateCalendar = document.querySelector('#date-calendar');
+		const dateCalendarGrid = document.querySelector('#date-calendar-grid');
+		const monthLabel = document.querySelector('#month-label');
+		const selectedDateLabel = document.querySelector('#selected-date-label');
+		const timeOptions = document.querySelector('#time-options');
+		const selectedServiceNote = document.querySelector('#selected-service-note');
+		let toastTimer;
+		let preferredStylistId = '';
+		const today = new Date();
+		today.setHours(0, 0, 0, 0);
+		let selectedDate = new Date(today);
+		let displayedMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+
+		let stylists = [];
+		let services = [];
+		const appointmentTimes = ['10:00 AM', '11:30 AM', '1:00 PM', '2:30 PM', '4:00 PM'];
+		const serviceIcons = {
+			kerabond: '〰', rebond: '〰', 'keratin-brazilian': '✧',
+			'color-rootings': '✿', 'color-roots-to-end': '✿', perm: '〰',
+			haircut: '✂', 'straightening-iron': '〰', 'makeup-hair': '◉',
+			'waxing-underarm': '✧', 'waxing-legs-half': '✧'
+		};
+		let isStaticMode = false;
+		const DEFAULT_STYLISTS = [
+			{ slug: 'jennet', name: 'Jennet Cariño', role: 'Stylist · All hair services & makeup' },
+			{ slug: 'gideon', name: 'Gideon Cariño', role: 'Assistant hairdresser' },
+			{ slug: 'shane', name: 'Shane Cariño', role: 'Assistant hairdresser' }
+		];
+		const DEFAULT_SERVICES = [
+			{ slug: 'kerabond', name: 'Rebond with Keratin (Kerabond)', category: 'Hair Services', description: 'Smoothing rebond treatment with keratin.', price: 2500, stylists: ['jennet', 'gideon', 'shane'] },
+			{ slug: 'rebond', name: 'Rebond', category: 'Hair Services', description: 'A smooth, straight finish tailored to your hair.', price: 1500, stylists: ['jennet', 'gideon', 'shane'] },
+			{ slug: 'keratin-brazilian', name: 'Keratin / Brazilian', category: 'Hair Services', description: 'Keratin or Brazilian smoothing treatment.', price: 1500, stylists: ['jennet', 'gideon', 'shane'] },
+			{ slug: 'color-rootings', name: 'Hair Color (Rootings)', category: 'Hair Services', description: 'Root color refresh to keep your color looking polished.', price: 400, stylists: ['jennet', 'gideon', 'shane'] },
+			{ slug: 'color-roots-to-end', name: 'Hair Color (Roots to End)', category: 'Hair Services', description: 'All-over color from roots to ends.', price: 500, stylists: ['jennet', 'gideon', 'shane'] },
+			{ slug: 'perm', name: 'Hair Perm', category: 'Hair Services', description: 'A perm consultation for your preferred curl and style.', price: 500, stylists: ['jennet', 'gideon', 'shane'] },
+			{ slug: 'haircut', name: 'Haircut', category: 'Hair Services', description: 'A clean, comfortable cut for your preferred style.', price: 100, stylists: ['jennet', 'gideon', 'shane'] },
+			{ slug: 'straightening-iron', name: 'Straightening Iron', category: 'Hair Services', description: 'A sleek straightening-iron finish.', price: 200, stylists: ['jennet', 'gideon', 'shane'] },
+			{ slug: 'makeup-hair', name: 'Makeup (with or without hair do)', category: 'Hair & Makeup', description: 'Makeup for your occasion, with or without a hair do.', price: 500, stylists: ['jennet'] },
+			{ slug: 'waxing-underarm', name: 'Underarm Waxing', category: 'Waxing', description: 'Underarm waxing service.', price: 200, stylists: ['jennet'] },
+			{ slug: 'waxing-legs-half', name: 'Legs Waxing (Half)', category: 'Waxing', description: 'Half-leg waxing service.', price: 350, stylists: ['jennet'] }
+		];
+
+		async function apiRequest(route, options = {}) {
+			const requestOptions = {
+				...options,
+				cache: 'no-store',
+				headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
+			};
+			let response;
+			for (let attempt = 0; ; attempt += 1) {
+				try {
+					response = await fetch(`api/index.php?route=${encodeURIComponent(route)}`, requestOptions);
+					break;
+				} catch (error) {
+					if (requestOptions.method && requestOptions.method !== 'GET' || attempt >= 2) throw error;
+					await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+				}
+			}
+			const contentType = response.headers.get('content-type') || '';
+			if (!contentType.includes('application/json')) {
+				throw new Error('Salon API unavailable in static preview.');
+			}
+			const data = await response.json();
+			if (!response.ok) throw new Error(data.error || 'The salon API request failed.');
+			return data;
+		}
+
+		function showToast(message) {
+			toast.textContent = message;
+			toast.classList.add('show');
+			clearTimeout(toastTimer);
+			toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
+		}
+
+		function closeMenu() {
+			quickMenu.hidden = true;
+			menuToggle.setAttribute('aria-expanded', 'false');
+			menuToggle.setAttribute('aria-label', 'Open navigation menu');
+			menuToggle.textContent = '☰';
+		}
+
+		let currentActivePage = null;
+		let pageTransitionToken = 0;
+		const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+		function showPage() {
+			if (isAdminPath() && window.location.hash && window.location.hash !== '#admin') {
+				window.location.replace(`client-dashboard.html${window.location.hash}`);
+				return;
+			}
+			const requestedPage = window.location.hash.slice(1) || (isAdminPath() ? 'admin' : 'home');
+			const page = requestedPage;
+			const knownPages = ['home', 'services', 'stylists', 'gallery', 'about', 'booking', 'rfid', 'admin'];
+			const activePage = knownPages.includes(page) ? page : 'home';
+			navigation.hidden = activePage === 'admin';
+			menuToggle.hidden = activePage === 'admin';
+			if (activePage === 'admin') {
+				closeMenu();
+			}
+			document.querySelectorAll('.main-nav a, .quick-menu a[href^="#"]').forEach((link) => {
+				if (link.getAttribute('href') === `#${requestedPage}`) {
+					link.setAttribute('aria-current', 'page');
+				} else {
+					link.removeAttribute('aria-current');
+				}
+			});
+			const pageTitles = {
+				home: 'Home',
+				services: 'Services',
+				stylists: 'Stylists',
+				about: 'About Us',
+				booking: 'Book an Appointment',
+				rfid: 'RFID Check-in',
+				admin: 'Admin Dashboard',
+				gallery: 'Gallery'
+			};
+			document.title = `Jen's Salon | ${pageTitles[requestedPage] || pageTitles.home}`;
+
+			const applyActivePage = () => {
+				document.querySelectorAll('.page-view').forEach((view) => {
+					view.classList.remove('is-leaving', 'is-entering');
+					const shouldShow = view.dataset.page === activePage;
+					view.hidden = !shouldShow;
+					if (shouldShow) {
+						void view.offsetWidth;
+						view.classList.add('is-entering');
+					}
+				});
+				currentActivePage = activePage;
+				window.scrollTo({ top: 0, behavior: 'instant' });
+				window.dispatchEvent(new Event(activePage === 'admin' ? 'salon-admin-page' : 'salon-client-page'));
+				if (activePage === 'rfid') {
+					startRfidLiveMonitor();
+				} else {
+					stopRfidLiveMonitor();
+				}
+			};
+
+			const token = ++pageTransitionToken;
+			const visibleViews = [...document.querySelectorAll('.page-view:not([hidden])')];
+			if (currentActivePage === null || currentActivePage === activePage || prefersReducedMotion() || !visibleViews.length) {
+				applyActivePage();
+				return;
+			}
+			visibleViews.forEach((view) => {
+				view.classList.remove('is-entering');
+				view.classList.add('is-leaving');
+			});
+			setTimeout(() => {
+				if (token !== pageTransitionToken) return;
+				applyActivePage();
+			}, 160);
+		}
+
+		let rfidLiveTimer = null;
+		let rfidLastSeenId = null;
+		let rfidLatestClientName = '';
+		let rfidLatestPoints = 0;
+
+		function escapeRfidHtml(value) {
+			return String(value).replace(/[&<>"']/g, (ch) => ({
+				'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+			})[ch]);
+		}
+
+		function syncLoyaltyDisplays(clientName, points, threshold = 250) {
+			const rfidCard = document.querySelector('#rfid-loyalty-card');
+			const rfidCopy = document.querySelector('#rfid-loyalty-copy');
+			const rfidNumber = document.querySelector('#rfid-loyalty-number');
+			const rfidRewardBtn = document.querySelector('#rfid-book-with-reward');
+			const portalNumber = document.querySelector('#portal-loyalty-number');
+			const portalCopy = document.querySelector('#portal-loyalty-copy');
+			const rewardLabel = document.querySelector('#reward-choice-label');
+			const homeRewardLabel = document.querySelector('#home-reward-choice-label');
+
+			if (!clientName) {
+				rfidCard.hidden = true;
+				return;
+			}
+			const unlocked = points >= threshold;
+			const remaining = Math.max(0, threshold - points);
+			const copyHtml = unlocked
+				? `Hi <strong>${escapeRfidHtml(clientName)}</strong>! You have <strong>${points.toLocaleString()} loyalty points</strong>. Redeem ${threshold} points for <strong>10% off your next visit</strong>—the same reward available through the salon loyalty program. Select your service to ask about applying your reward.`
+				: `Hi <strong>${escapeRfidHtml(clientName)}</strong>! You have <strong>${points.toLocaleString()} loyalty points</strong>. Earn <strong>${remaining.toLocaleString()} more points</strong> (+50 per RFID tap) to unlock <strong>10% off your next visit</strong>.`;
+
+			rfidCard.hidden = false;
+			rfidNumber.textContent = points.toLocaleString();
+			rfidCopy.innerHTML = copyHtml;
+			rfidRewardBtn.hidden = !unlocked;
+
+			if (portalNumber) portalNumber.textContent = points.toLocaleString();
+			if (portalCopy) portalCopy.innerHTML = copyHtml;
+			const rewardText = unlocked
+				? `Use my ${threshold}-point reward for 10% off (${points.toLocaleString()} points available)`
+				: `Loyalty reward requires ${threshold} points (${points.toLocaleString()} points available)`;
+			if (rewardLabel) rewardLabel.textContent = rewardText;
+			if (homeRewardLabel) homeRewardLabel.textContent = rewardText;
+		}
+
+		async function refreshRfidLive() {
+			const readout = document.querySelector('#rfid-scan-readout');
+			const bookButton = document.querySelector('#rfid-book-client');
+			if (isStaticMode) {
+				bookButton.hidden = true;
+				readout.innerHTML = '<h3>Local Salon RFID Check-in</h3><p>Live ESP32 RFID card scanning works on the local salon network. Visit the salon or call 09750393405 for loyalty points.</p>';
+				stopRfidLiveMonitor();
+				return;
+			}
+			try {
+				const data = await apiRequest('rfid/latest');
+				const scan = data.latest_scan;
+				if (!scan) {
+					rfidLatestClientName = '';
+					rfidLatestPoints = 0;
+					bookButton.hidden = true;
+					syncLoyaltyDisplays('', 0);
+					readout.innerHTML = '<h3>Waiting for an RFID tap…</h3><p>Present a card to the MFRC522 reader connected to your ESP32.</p>';
+					return;
+				}
+				const scannedDate = new Date(scan.scanned_at.replace(' ', 'T'));
+				const timeLabel = Number.isNaN(scannedDate.getTime()) ? scan.scanned_at : scannedDate.toLocaleString();
+				const isNewScan = rfidLastSeenId !== null && scan.id !== rfidLastSeenId;
+				rfidLastSeenId = scan.id;
+				if (scan.result === 'recognized' && scan.client_name) {
+					rfidLatestClientName = scan.client_name;
+					rfidLatestPoints = Number(scan.loyalty_points || 0);
+					const threshold = Number(scan.reward_threshold || 250);
+					bookButton.hidden = false;
+					readout.innerHTML = `<h3>Welcome, ${escapeRfidHtml(scan.client_name)}!</h3><p>Recognized card <span class="rfid-uid-code">${escapeRfidHtml(scan.card_uid)}</span> · <strong>${rfidLatestPoints.toLocaleString()} pts</strong> · Scanned ${escapeRfidHtml(timeLabel)}</p>`;
+					syncLoyaltyDisplays(scan.client_name, rfidLatestPoints, threshold);
+					if (isNewScan) {
+						showToast(rfidLatestPoints >= threshold
+							? `${scan.client_name} checked in (${rfidLatestPoints} pts) — 10% reward unlocked!`
+							: `${scan.client_name} checked in (+50 pts · total ${rfidLatestPoints} pts)`);
+					}
+				} else {
+					rfidLatestClientName = '';
+					rfidLatestPoints = 0;
+					bookButton.hidden = true;
+					syncLoyaltyDisplays('', 0);
+					readout.innerHTML = `<h3>Unregistered card tapped</h3><p>Card UID <span class="rfid-uid-code">${escapeRfidHtml(scan.card_uid)}</span> · Scanned ${escapeRfidHtml(timeLabel)}. Ask salon staff to register this card.</p>`;
+					if (isNewScan) showToast(`Unregistered RFID card: ${scan.card_uid}`);
+				}
+			} catch (error) {
+				isStaticMode = true;
+				readout.innerHTML = '<h3>Local Salon RFID Check-in</h3><p>Live ESP32 RFID card scanning works on the local salon network. Visit the salon or call 09750393405 for loyalty points.</p>';
+				bookButton.hidden = true;
+				stopRfidLiveMonitor();
+			}
+		}
+
+		function startRfidLiveMonitor() {
+			stopRfidLiveMonitor();
+			refreshRfidLive();
+			rfidLiveTimer = setInterval(() => {
+				if (window.location.hash === '#rfid') refreshRfidLive();
+				else stopRfidLiveMonitor();
+			}, 3000);
+		}
+
+		function stopRfidLiveMonitor() {
+			if (rfidLiveTimer) {
+				clearInterval(rfidLiveTimer);
+				rfidLiveTimer = null;
+			}
+		}
+
+		document.querySelector('#rfid-book-client').addEventListener('click', () => {
+			if (rfidLatestClientName) {
+				document.querySelector('#client-name').value = rfidLatestClientName;
+			}
+			window.location.hash = 'booking';
+			showToast(`Booking form pre-filled for ${rfidLatestClientName}.`);
+		});
+		document.querySelector('#rfid-book-with-reward').addEventListener('click', () => {
+			if (rfidLatestClientName) {
+				document.querySelector('#client-name').value = rfidLatestClientName;
+			}
+			document.querySelector('#apply-reward').checked = true;
+			window.location.hash = 'booking';
+			showToast(`${rfidLatestClientName}'s 250-point reward (10% off) is applied to the booking request.`);
+		});
+
+		function formatDateKey(date) {
+			const year = date.getFullYear();
+			const month = String(date.getMonth() + 1).padStart(2, '0');
+			const day = String(date.getDate()).padStart(2, '0');
+			return `${year}-${month}-${day}`;
+		}
+
+		function updateSelectedDate(date) {
+			selectedDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+			dateInput.value = formatDateKey(selectedDate);
+			selectedDateLabel.textContent = selectedDate.toLocaleDateString(undefined, {
+				weekday: 'short',
+				month: 'short',
+				day: 'numeric',
+				year: 'numeric'
+			});
+		}
+
+		function renderDateCalendar() {
+			const year = displayedMonth.getFullYear();
+			const month = displayedMonth.getMonth();
+			const firstWeekday = new Date(year, month, 1).getDay();
+			const daysInMonth = new Date(year, month + 1, 0).getDate();
+			const weekdays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+			const firstMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+			const previousMonthButton = document.querySelector('#previous-month');
+
+			monthLabel.textContent = displayedMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+			previousMonthButton.disabled = displayedMonth <= firstMonth;
+			dateCalendarGrid.replaceChildren();
+
+			weekdays.forEach((weekday) => {
+				const label = document.createElement('span');
+				label.className = 'date-weekday';
+				label.textContent = weekday;
+				dateCalendarGrid.append(label);
+			});
+
+			for (let cell = 0; cell < firstWeekday; cell += 1) {
+				const blank = document.createElement('span');
+				blank.className = 'date-empty';
+				blank.setAttribute('aria-hidden', 'true');
+				dateCalendarGrid.append(blank);
+			}
+
+			for (let day = 1; day <= daysInMonth; day += 1) {
+				const date = new Date(year, month, day);
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.className = 'date-day';
+				button.textContent = String(day);
+				button.disabled = date < today;
+				button.setAttribute('aria-label', date.toLocaleDateString(undefined, { dateStyle: 'full' }));
+				button.setAttribute('aria-pressed', String(formatDateKey(date) === dateInput.value));
+				if (formatDateKey(date) === dateInput.value) button.classList.add('selected');
+				button.addEventListener('click', () => {
+					updateSelectedDate(date);
+					closeDateCalendar();
+					dateTrigger.focus();
+				});
+				dateCalendarGrid.append(button);
+			}
+		}
+
+		function openDateCalendar() {
+			dateCalendar.hidden = false;
+			dateTrigger.setAttribute('aria-expanded', 'true');
+			renderDateCalendar();
+			const selectedDay = dateCalendarGrid.querySelector('.date-day.selected:not(:disabled)');
+			const firstAvailableDay = dateCalendarGrid.querySelector('.date-day:not(:disabled)');
+			(selectedDay || firstAvailableDay)?.focus();
+		}
+
+		function closeDateCalendar() {
+			dateCalendar.hidden = true;
+			dateTrigger.setAttribute('aria-expanded', 'false');
+		}
+
+		function renderServices() {
+			const categoriesContainer = document.querySelector('#service-categories');
+			const categories = [...new Set(services.map((service) => service.category))];
+
+			categories.forEach((category) => {
+				const section = document.createElement('section');
+				section.className = 'service-category';
+				section.setAttribute('aria-label', category);
+				section.innerHTML = `<h3 class="service-category-title">${category}</h3><div class="service-grid"></div>`;
+				categoriesContainer.append(section);
+			});
+
+			services.forEach((service) => {
+				const grid = [...categoriesContainer.querySelectorAll('.service-category')]
+					.find((section) => section.getAttribute('aria-label') === service.category)
+					.querySelector('.service-grid');
+				const card = document.createElement('article');
+				card.className = 'service-card';
+				card.dataset.service = service.id;
+				card.innerHTML = `<span class="service-icon" aria-hidden="true">${service.icon}</span><h3>${service.name}</h3><p>${service.description}</p><div class="service-meta"><span>Minimum price</span><strong>₱${service.price.toLocaleString()}</strong></div><button class="text-button service-book" type="button" data-service="${service.id}">Choose this service</button>`;
+				grid.append(card);
+
+				const option = document.createElement('option');
+				option.value = service.id;
+				option.textContent = `${service.name} · Min. ₱${service.price.toLocaleString()}`;
+				serviceSelect.append(option);
+			});
+		}
+
+		function renderStylists(preferredId = '') {
+			const currentStylist = preferredId || stylistSelect.value;
+			const selectedService = services.find((service) => service.id === serviceSelect.value);
+			const availableStylists = selectedService
+				? stylists.filter((stylist) => selectedService.stylists.includes(stylist.id))
+				: stylists;
+			stylistSelect.replaceChildren(new Option('Choose a stylist', ''));
+			availableStylists.forEach((stylist) => {
+				stylistSelect.add(new Option(`${stylist.name} · ${stylist.role}`, stylist.id));
+			});
+			if (currentStylist && availableStylists.some((stylist) => stylist.id === currentStylist)) {
+				stylistSelect.value = currentStylist;
+			} else if (availableStylists.length === 1) {
+				stylistSelect.value = availableStylists[0].id;
+			}
+		}
+
+		function paymentMethodLabel(method) {
+			return method === 'gcash' ? 'GCash' : 'Cash at Salon';
+		}
+
+		function syncPaymentGcashNote(groupName, noteId) {
+			const checked = document.querySelector(`input[name="${groupName}"]:checked`);
+			const method = checked ? checked.value : 'cash';
+			const note = document.querySelector(noteId);
+			if (note) note.hidden = method !== 'gcash';
+			return method;
+		}
+
+		const homeFlow = {
+			step: 1,
+			category: 'All',
+			serviceId: '',
+			stylistId: '',
+			paymentMethod: 'cash'
+		};
+
+		function stylistInitials(name) {
+			return String(name).split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('') || 'JS';
+		}
+
+		function renderHomeServiceFilters() {
+			const filterRow = document.querySelector('#home-service-filters');
+			const categories = ['All', ...new Set(services.map((service) => service.category))];
+			filterRow.replaceChildren();
+			categories.forEach((category) => {
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.className = `flow-filter-btn${homeFlow.category === category ? ' active' : ''}`;
+				button.textContent = category;
+				button.setAttribute('aria-pressed', String(homeFlow.category === category));
+				button.addEventListener('click', () => {
+					homeFlow.category = category;
+					renderHomeServiceFilters();
+					renderHomeServicesGrid();
+				});
+				filterRow.append(button);
+			});
+		}
+
+		function renderHomeServicesGrid() {
+			const grid = document.querySelector('#home-service-grid');
+			grid.replaceChildren();
+			const filtered = homeFlow.category === 'All'
+				? services
+				: services.filter((service) => service.category === homeFlow.category);
+			filtered.forEach((service) => {
+				const card = document.createElement('article');
+				card.className = `service-card${homeFlow.serviceId === service.id ? ' selected' : ''}`;
+				card.dataset.service = service.id;
+				card.innerHTML = `<span class="service-icon" aria-hidden="true">${service.icon}</span><h3>${service.name}</h3><p>${service.description}</p><div class="service-meta"><span>Minimum price</span><strong>₱${service.price.toLocaleString()}</strong></div><button class="text-button" type="button" data-home-service="${service.id}">Select service</button>`;
+				grid.append(card);
+			});
+		}
+
+		function renderHomeStylistsGrid() {
+			const selectedService = services.find((service) => service.id === homeFlow.serviceId);
+			const contextEl = document.querySelector('#home-step2-context');
+			const grid = document.querySelector('#home-stylist-grid');
+			grid.replaceChildren();
+			if (!selectedService) return;
+			contextEl.innerHTML = `<span>Selected service: <strong>${escapeRfidHtml(selectedService.name)}</strong> · Min. ₱${selectedService.price.toLocaleString()}</span>`;
+			const availableStylists = stylists.filter((stylist) => selectedService.stylists.includes(stylist.id));
+			availableStylists.forEach((stylist) => {
+				const card = document.createElement('article');
+				card.className = `stylist-card${homeFlow.stylistId === stylist.id ? ' selected' : ''}`;
+				card.dataset.stylist = stylist.id;
+				card.innerHTML = `<div class="stylist-avatar" aria-hidden="true">${escapeRfidHtml(stylistInitials(stylist.name))}</div><h3>${escapeRfidHtml(stylist.name)}</h3><p>${escapeRfidHtml(stylist.role)}</p><button class="text-button" type="button" data-home-stylist="${stylist.id}">Select stylist</button>`;
+				grid.append(card);
+			});
+		}
+
+		function renderHomeSummary() {
+			const service = services.find((item) => item.id === homeFlow.serviceId);
+			const stylist = stylists.find((item) => item.id === homeFlow.stylistId);
+			document.querySelector('#home-summary-service').textContent = service ? service.name : '—';
+			document.querySelector('#home-summary-price').textContent = service ? `Minimum price ₱${service.price.toLocaleString()} · Final price confirmed after consultation` : '';
+			document.querySelector('#home-summary-stylist').textContent = stylist ? stylist.name : '—';
+			document.querySelector('#home-summary-stylist-role').textContent = stylist ? stylist.role : '';
+			const dateVal = document.querySelector('#home-appointment-date').value;
+			const timeEl = document.querySelector('input[name="homeAppointmentTime"]:checked');
+			const dateObj = dateVal ? new Date(`${dateVal}T12:00:00`) : null;
+			const dateLabel = dateObj && !Number.isNaN(dateObj.getTime())
+				? dateObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+				: 'Select date';
+			document.querySelector('#home-summary-schedule').textContent = timeEl ? `${dateLabel} at ${timeEl.value}` : `${dateLabel} · Pick a time`;
+			document.querySelector('#home-summary-payment').textContent = paymentMethodLabel(homeFlow.paymentMethod);
+		}
+
+		function updateHomeStepper() {
+			const service = services.find((item) => item.id === homeFlow.serviceId);
+			const stylist = stylists.find((item) => item.id === homeFlow.stylistId);
+			document.querySelector('#home-stepper-service').textContent = service ? service.name : 'Choose a service';
+			document.querySelector('#home-stepper-stylist').textContent = stylist ? stylist.name : 'Pick your stylist';
+			document.querySelector('#home-stepper-payment').textContent = paymentMethodLabel(homeFlow.paymentMethod);
+			document.querySelectorAll('#home-flow-stepper .flow-step').forEach((btn) => {
+				const stepNum = Number(btn.dataset.flowStep);
+				const isUnlocked = stepNum === 1 || (stepNum === 2 && Boolean(service)) || (stepNum === 3 && Boolean(service && stylist));
+				btn.disabled = !isUnlocked;
+				btn.classList.toggle('active', homeFlow.step === stepNum);
+				btn.classList.toggle('completed', (stepNum === 1 && Boolean(service) && homeFlow.step > 1) || (stepNum === 2 && Boolean(stylist) && homeFlow.step > 2));
+				btn.setAttribute('aria-selected', String(homeFlow.step === stepNum));
+			});
+		}
+
+		function setHomeStep(step, shouldScroll = true) {
+			if (step === 2 && !homeFlow.serviceId) return;
+			if (step === 3 && (!homeFlow.serviceId || !homeFlow.stylistId)) return;
+			homeFlow.step = step;
+			[1, 2, 3].forEach((n) => {
+				document.querySelector(`#home-step-${n}`).hidden = n !== step;
+			});
+			if (step === 1) renderHomeServicesGrid();
+			if (step === 2) renderHomeStylistsGrid();
+			if (step === 3) renderHomeSummary();
+			updateHomeStepper();
+			if (shouldScroll) {
+				document.querySelector('#home-booking-flow')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+			}
+		}
+
+		function renderHomeFlow() {
+			const dateField = document.querySelector('#home-appointment-date');
+			const todayKey = formatDateKey(today);
+			dateField.min = todayKey;
+			if (!dateField.value) dateField.value = todayKey;
+			renderTimeRadios('#home-time-options', 'homeAppointmentTime');
+			renderHomeServiceFilters();
+			renderHomeServicesGrid();
+			updateHomeStepper();
+			syncPaymentGcashNote('homePaymentMethod', '#home-payment-gcash-note');
+		}
+
+		function renderTimeRadios(containerSelector, groupName) {
+			const container = document.querySelector(containerSelector);
+			container.replaceChildren();
+			appointmentTimes.forEach((time, index) => {
+				const id = `${groupName}-${index}`;
+				const choice = document.createElement('div');
+				choice.className = 'time-choice';
+				choice.innerHTML = `<input id="${id}" type="radio" name="${groupName}" value="${time}" required><label for="${id}">${time}</label>`;
+				container.append(choice);
+			});
+		}
+
+		function renderTimes() {
+			renderTimeRadios('#time-options', 'appointmentTime');
+		}
+
+		function chooseService(serviceId) {
+			const service = services.find((item) => item.id === serviceId);
+			if (!service) return;
+			serviceSelect.value = service.id;
+			renderStylists();
+			selectedServiceNote.textContent = `Minimum price ₱${service.price.toLocaleString()} · Final price confirmed after consultation.`;
+			window.location.hash = 'booking';
+			showToast(`${service.name} selected. Choose a date and time to continue.`);
+		}
+
+		window.addEventListener('hashchange', showPage);
+		showPage();
+		updateSelectedDate(selectedDate);
+		renderTimes();
+		renderDateCalendar();
+
+		function populateCatalog(rawServices, rawStylists) {
+			services = rawServices.map((service) => ({
+				...service,
+				id: service.slug,
+				icon: serviceIcons[service.slug] || '✧'
+			}));
+			stylists = rawStylists.map((stylist) => ({ ...stylist, id: stylist.slug }));
+			renderServices();
+			renderStylists();
+			renderHomeFlow();
+		}
+
+		function formatStaticBookingMessage(service, stylist, dateLabel, time, paymentMethod, hasReward) {
+			const rewardLabel = hasReward ? ' Your loyalty reward request was noted.' : '';
+			return `Booking request prepared: ${service.name} with ${stylist.name} on ${dateLabel} at ${time} (${paymentMethodLabel(paymentMethod)}).${rewardLabel} Call or text 09750393405 to confirm your appointment with Jen's Salon.`;
+		}
+
+		async function initializePortal() {
+			try {
+				const [serviceData, stylistData] = await Promise.all([
+					apiRequest('services'),
+					apiRequest('stylists')
+				]);
+				isStaticMode = false;
+				populateCatalog(serviceData.services, stylistData.stylists);
+			} catch (error) {
+				isStaticMode = true;
+				populateCatalog(DEFAULT_SERVICES, DEFAULT_STYLISTS);
+			}
+		}
+		initializePortal();
+
+		serviceSelect.addEventListener('change', () => {
+			renderStylists(preferredStylistId);
+			const service = services.find((item) => item.id === serviceSelect.value);
+			selectedServiceNote.textContent = service
+				? `Minimum price ₱${service.price.toLocaleString()} · Final price confirmed after consultation.`
+				: '';
+		});
+
+		stylistSelect.addEventListener('change', () => {
+			preferredStylistId = stylistSelect.value;
+		});
+
+		dateTrigger.addEventListener('click', () => {
+			if (dateCalendar.hidden) {
+				openDateCalendar();
+			} else {
+				closeDateCalendar();
+			}
+		});
+
+		dateCalendar.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape') {
+				closeDateCalendar();
+				dateTrigger.focus();
+			}
+		});
+
+		document.addEventListener('click', (event) => {
+			if (!(event.target instanceof Element)) return;
+			if (!dateCalendar.hidden && !event.target.closest('.date-picker')) closeDateCalendar();
+			if (!quickMenu.hidden && !event.target.closest('.quick-menu') && !event.target.closest('.menu-toggle')) closeMenu();
+		});
+
+		document.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape' && !quickMenu.hidden) {
+				closeMenu();
+				menuToggle.focus();
+			}
+		});
+
+		document.querySelector('#previous-month').addEventListener('click', () => {
+			displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() - 1, 1);
+			renderDateCalendar();
+		});
+
+		document.querySelector('#next-month').addEventListener('click', () => {
+			displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + 1, 1);
+			renderDateCalendar();
+		});
+
+		document.querySelector('#service-categories').addEventListener('click', (event) => {
+			if (!(event.target instanceof Element)) return;
+			const card = event.target.closest('.service-card');
+			if (!card || !card.dataset.service) return;
+			chooseService(card.dataset.service);
+		});
+
+		document.querySelectorAll('.stylist-book').forEach((button) => {
+			button.addEventListener('click', () => {
+				preferredStylistId = button.dataset.stylist;
+				renderStylists(preferredStylistId);
+				window.location.hash = 'booking';
+				showToast(`Choose a service to book with ${stylists.find((stylist) => stylist.id === button.dataset.stylist).name}.`);
+			});
+		});
+
+		document.querySelector('#book-with-reward').addEventListener('click', () => {
+			document.querySelector('#apply-reward').checked = true;
+			showToast('Your 250-point reward is selected for the booking request.');
+		});
+
+		document.querySelectorAll('.book-action').forEach((button) => {
+			button.addEventListener('click', () => {
+				if (window.location.hash === '#booking') {
+					serviceSelect.focus();
+				} else {
+					window.location.hash = 'booking';
+				}
+			});
+		});
+
+		document.querySelector('#apply-reward').addEventListener('change', () => {
+			if (document.querySelector('#apply-reward').checked) {
+				showToast('Your 250-point loyalty reward will be included in the request for salon confirmation.');
+			}
+		});
+
+		document.querySelectorAll('input[name="paymentMethod"]').forEach((radio) => {
+			radio.addEventListener('change', () => syncPaymentGcashNote('paymentMethod', '#booking-payment-gcash-note'));
+		});
+
+		document.querySelectorAll('input[name="homePaymentMethod"]').forEach((radio) => {
+			radio.addEventListener('change', () => {
+				homeFlow.paymentMethod = syncPaymentGcashNote('homePaymentMethod', '#home-payment-gcash-note');
+				updateHomeStepper();
+				renderHomeSummary();
+			});
+		});
+
+		document.querySelectorAll('#home-flow-stepper .flow-step').forEach((button) => {
+			button.addEventListener('click', () => setHomeStep(Number(button.dataset.flowStep), false));
+		});
+
+		document.querySelector('#home-back-to-services').addEventListener('click', () => setHomeStep(1, false));
+
+		document.querySelectorAll('[data-home-goto]').forEach((button) => {
+			button.addEventListener('click', () => setHomeStep(Number(button.dataset.homeGoto), false));
+		});
+
+		document.querySelector('#home-service-grid').addEventListener('click', (event) => {
+			if (!(event.target instanceof Element)) return;
+			const card = event.target.closest('.service-card');
+			if (!card || !card.dataset.service) return;
+			homeFlow.serviceId = card.dataset.service;
+			const selectedService = services.find((item) => item.id === homeFlow.serviceId);
+			if (selectedService && homeFlow.stylistId && !selectedService.stylists.includes(homeFlow.stylistId)) {
+				homeFlow.stylistId = '';
+			}
+			setHomeStep(2, false);
+		});
+
+		document.querySelector('#home-stylist-grid').addEventListener('click', (event) => {
+			if (!(event.target instanceof Element)) return;
+			const card = event.target.closest('.stylist-card');
+			if (!card || !card.dataset.stylist) return;
+			homeFlow.stylistId = card.dataset.stylist;
+			setHomeStep(3, false);
+		});
+
+		document.querySelector('#home-appointment-date').addEventListener('change', renderHomeSummary);
+		document.querySelector('#home-time-options').addEventListener('change', renderHomeSummary);
+
+		function notifyAdminNewBooking() {
+			if (typeof BroadcastChannel !== 'function') return;
+			const ch = new BroadcastChannel('jen-salon-bookings');
+			ch.postMessage({ type: 'booking-created', at: Date.now() });
+			ch.close();
+		}
+
+		document.querySelector('#home-booking-form').addEventListener('submit', async (event) => {
+			event.preventDefault();
+			const formData = new FormData(event.currentTarget);
+			const service = services.find((item) => item.id === homeFlow.serviceId);
+			const stylist = stylists.find((item) => item.id === homeFlow.stylistId);
+			if (!service || !stylist) {
+				showToast('Please select a service and stylist first.');
+				return;
+			}
+			const appointmentDate = formData.get('homeAppointmentDate');
+			const appointmentTime = formData.get('homeAppointmentTime');
+			const paymentMethod = formData.get('homePaymentMethod') || 'cash';
+			const date = new Date(`${appointmentDate}T12:00:00`);
+			const dateLabel = date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+			const confirmation = document.querySelector('#home-booking-confirmation');
+			const submitButton = event.currentTarget.querySelector('button[type="submit"]');
+			submitButton.disabled = true;
+			try {
+				let summary;
+				if (isStaticMode) {
+					summary = formatStaticBookingMessage(service, stylist, dateLabel, appointmentTime, paymentMethod, Boolean(formData.get('homeReward')));
+				} else {
+					const result = await apiRequest('bookings', {
+						method: 'POST',
+						body: JSON.stringify({
+							client_name: formData.get('homeClientName'),
+							service: service.id,
+							stylist: stylist.id,
+							appointment_date: appointmentDate,
+							appointment_time: appointmentTime,
+							payment_method: paymentMethod,
+							reward_requested: Boolean(formData.get('homeReward'))
+						})
+					});
+					notifyAdminNewBooking();
+					const rewardLabel = formData.get('homeReward') ? ' Your loyalty reward request was noted.' : '';
+					summary = `${result.message} Booking #${result.booking_id}: ${service.name} with ${stylist.name} on ${dateLabel} at ${appointmentTime} (${paymentMethodLabel(paymentMethod)}).${rewardLabel}`;
+				}
+				showToast(summary);
+				confirmation.textContent = summary;
+				confirmation.hidden = false;
+				document.querySelector('#home-client-name').value = '';
+				document.querySelector('#home-apply-reward').checked = false;
+				document.querySelectorAll('input[name="homeAppointmentTime"]').forEach((radio) => { radio.checked = false; });
+				renderHomeSummary();
+			} catch (error) {
+				confirmation.textContent = `Booking was not saved: ${error.message}`;
+				confirmation.hidden = false;
+				showToast(error.message);
+			} finally {
+				submitButton.disabled = false;
+			}
+		});
+
+		document.querySelector('#booking-form').addEventListener('submit', async (event) => {
+			event.preventDefault();
+			const formData = new FormData(event.currentTarget);
+			const service = services.find((item) => item.id === formData.get('service'));
+			const stylist = stylists.find((item) => item.id === formData.get('stylist'));
+			if (!formData.get('appointmentDate')) {
+				showToast('Please choose an appointment date.');
+				dateTrigger.focus();
+				openDateCalendar();
+				return;
+			}
+			const paymentMethod = formData.get('paymentMethod') || 'cash';
+			const date = new Date(`${formData.get('appointmentDate')}T12:00:00`);
+			const dateLabel = date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+			const confirmation = document.querySelector('#booking-confirmation');
+			const submitButton = event.currentTarget.querySelector('button[type="submit"]');
+			submitButton.disabled = true;
+			try {
+				let summary;
+				if (isStaticMode) {
+					summary = formatStaticBookingMessage(service, stylist, dateLabel, formData.get('appointmentTime'), paymentMethod, Boolean(formData.get('reward')));
+				} else {
+					const result = await apiRequest('bookings', {
+						method: 'POST',
+						body: JSON.stringify({
+							client_name: formData.get('clientName'),
+							service: formData.get('service'),
+							stylist: formData.get('stylist'),
+							appointment_date: formData.get('appointmentDate'),
+							appointment_time: formData.get('appointmentTime'),
+							payment_method: paymentMethod,
+							reward_requested: Boolean(formData.get('reward'))
+						})
+					});
+					notifyAdminNewBooking();
+					const rewardLabel = formData.get('reward') ? ' Your loyalty reward request was noted.' : '';
+					summary = `${result.message} Booking #${result.booking_id}: ${service.name} with ${stylist.name} on ${dateLabel} at ${formData.get('appointmentTime')} (${paymentMethodLabel(paymentMethod)}).${rewardLabel}`;
+				}
+				showToast(summary);
+				confirmation.textContent = summary;
+				confirmation.hidden = false;
+				event.currentTarget.reset();
+				syncPaymentGcashNote('paymentMethod', '#booking-payment-gcash-note');
+				preferredStylistId = '';
+				renderStylists();
+				updateSelectedDate(today);
+				selectedServiceNote.textContent = '';
+			} catch (error) {
+				confirmation.textContent = `Booking was not saved: ${error.message}`;
+				confirmation.hidden = false;
+				showToast(error.message);
+			} finally {
+				submitButton.disabled = false;
+			}
+		});
+
+		brandLink.addEventListener('click', (event) => {
+			if (isAdminPath()) {
+				event.preventDefault();
+				window.location.href = 'client-dashboard.html';
+			}
+		});
+
+		document.querySelectorAll('.main-nav a, .quick-menu a[href^="#"]').forEach((link) => {
+			link.addEventListener('click', () => {
+				closeMenu();
+				if (link.getAttribute('href') === window.location.hash) showPage();
+			});
+		});
+
+		menuToggle.addEventListener('click', () => {
+			const isOpen = quickMenu.hidden;
+			quickMenu.hidden = !isOpen;
+			menuToggle.setAttribute('aria-expanded', String(isOpen));
+			menuToggle.setAttribute('aria-label', isOpen ? 'Close navigation menu' : 'Open navigation menu');
+			menuToggle.textContent = isOpen ? '×' : '☰';
+		});
+	</script>
+	<script src="api/admin-dashboard.js?v=9"></script>
+</body>
+</html>

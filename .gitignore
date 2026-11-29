@@ -1,0 +1,7 @@
+# Uploaded private admin reports (keep directory protection .htaccess)
+api/private-reports/*
+!api/private-reports/.htaccess
+
+# OS / editor files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,1044 @@
+<?php
+declare(strict_types=1);
+
+$config = require __DIR__ . '/config.php';
+
+ini_set('session.use_strict_mode', '1');
+session_set_cookie_params([
+    'httponly' => true,
+    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+    'samesite' => 'Lax',
+]);
+session_start();
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+function respond(int $status, array $body): never
+{
+    http_response_code($status);
+    echo json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+function requestData(): array
+{
+    $raw = file_get_contents('php://input');
+    if ($raw === false || strlen($raw) > 16384) {
+        respond(413, ['error' => 'Request body is too large.']);
+    }
+    $data = json_decode($raw, true);
+    if (!is_array($data)) {
+        respond(400, ['error' => 'A valid JSON object is required.']);
+    }
+    return $data;
+}
+
+function database(array $config): PDO
+{
+    static $pdo;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+    $dsn = sprintf(
+        'mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
+        $config['db_host'],
+        $config['db_port'],
+        $config['db_name']
+    );
+    $pdo = new PDO($dsn, $config['db_user'], $config['db_password'], [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+    return $pdo;
+}
+
+function ensureBookingPaymentMethodColumn(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    $column = $pdo->query("SHOW COLUMNS FROM bookings LIKE 'payment_method'")->fetch();
+    if (!$column) {
+        $pdo->exec("ALTER TABLE bookings ADD COLUMN payment_method ENUM('cash', 'gcash') NOT NULL DEFAULT 'cash' AFTER payment_status");
+    }
+}
+
+function requireMethod(string $expected): void
+{
+    if ($_SERVER['REQUEST_METHOD'] !== $expected) {
+        header('Allow: ' . $expected);
+        respond(405, ['error' => 'Method not allowed.']);
+    }
+}
+
+function requireAdmin(): void
+{
+    if (empty($_SESSION['admin_id'])) {
+        respond(401, ['error' => 'Please sign in as an administrator.']);
+    }
+}
+
+function requireCsrf(): void
+{
+    $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+    if (!isset($_SESSION['csrf_token']) || !is_string($token) || !hash_equals($_SESSION['csrf_token'], $token)) {
+        respond(419, ['error' => 'Your session token expired. Refresh the page and try again.']);
+    }
+}
+
+function dateTimeFromInput(mixed $date, mixed $time): string
+{
+    if (!is_string($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        respond(422, ['error' => 'Choose a valid appointment date.']);
+    }
+    $dateValue = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+    if (!$dateValue || $dateValue->format('Y-m-d') !== $date || $date < date('Y-m-d')) {
+        respond(422, ['error' => 'Appointment date must be today or later.']);
+    }
+    if (!is_string($time)) {
+        respond(422, ['error' => 'Choose a valid appointment time.']);
+    }
+    $timeValue = DateTimeImmutable::createFromFormat('!g:i A', strtoupper($time));
+    if (!$timeValue || $timeValue->format('g:i A') !== strtoupper($time)) {
+        respond(422, ['error' => 'Choose a valid appointment time.']);
+    }
+    return $date . ' ' . $timeValue->format('H:i:s');
+}
+
+function parseReportCsv(PDO $pdo, string $path): array
+{
+    $headers = [
+        'record_type', 'client_name', 'service_slug', 'stylist_slug', 'appointment_at',
+        'quoted_amount', 'status', 'payment_status', 'paid_amount', 'sku', 'stock_quantity',
+    ];
+    $stream = fopen($path, 'rb');
+    if ($stream === false) {
+        return ['rows' => [], 'errors' => ['The uploaded CSV could not be read.']];
+    }
+
+    $fileHeaders = fgetcsv($stream, null, ',', '"', '');
+    if ($fileHeaders === false) {
+        fclose($stream);
+        return ['rows' => [], 'errors' => ['The CSV file is empty.']];
+    }
+    $fileHeaders[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $fileHeaders[0]);
+    if ($fileHeaders !== $headers) {
+        fclose($stream);
+        return ['rows' => [], 'errors' => ['CSV headers do not match the provided import template.']];
+    }
+
+    $serviceStylists = [];
+    $available = $pdo->query(
+        'SELECT s.slug AS service_slug, s.id AS service_id, st.slug AS stylist_slug, st.id AS stylist_id
+         FROM services s
+         JOIN service_stylists ss ON ss.service_id = s.id
+         JOIN stylists st ON st.id = ss.stylist_id
+         WHERE s.is_active = 1 AND st.is_active = 1'
+    )->fetchAll();
+    foreach ($available as $pair) {
+        $serviceStylists[$pair['service_slug'] . '|' . $pair['stylist_slug']] = [
+            'service_id' => (int) $pair['service_id'],
+            'stylist_id' => (int) $pair['stylist_id'],
+        ];
+    }
+
+    $productQuery = $pdo->prepare('SELECT id FROM products WHERE sku = ? AND is_active = 1');
+    $rows = [];
+    $errors = [];
+    $line = 1;
+    while (($values = fgetcsv($stream, null, ',', '"', '')) !== false) {
+        $line++;
+        if ($values === [null] || (count($values) === 1 && trim((string) $values[0]) === '')) {
+            continue;
+        }
+        if (count($rows) + count($errors) >= 1000) {
+            $errors[] = 'CSV imports are limited to 1,000 data rows.';
+            break;
+        }
+        if (count($values) !== count($headers)) {
+            $errors[] = 'Row ' . $line . ': the number of columns does not match the template.';
+            continue;
+        }
+
+        $record = array_combine($headers, array_map(
+            static fn ($value): string => trim((string) $value),
+            $values
+        ));
+        if ($record['record_type'] === 'inventory') {
+            $quantity = filter_var($record['stock_quantity'], FILTER_VALIDATE_INT);
+            if ($record['sku'] === '' || $quantity === false || $quantity < 0 || $quantity > 1000000) {
+                $errors[] = 'Row ' . $line . ': inventory requires an existing SKU and a quantity from 0 to 1,000,000.';
+                continue;
+            }
+            $productQuery->execute([$record['sku']]);
+            $productId = $productQuery->fetchColumn();
+            if (!$productId) {
+                $errors[] = 'Row ' . $line . ': SKU "' . $record['sku'] . '" is not an active product.';
+                continue;
+            }
+            $rows[] = ['type' => 'inventory', 'product_id' => (int) $productId, 'quantity' => $quantity];
+            continue;
+        }
+
+        if ($record['record_type'] !== 'booking') {
+            $errors[] = 'Row ' . $line . ': record_type must be "booking" or "inventory".';
+            continue;
+        }
+        $pair = $serviceStylists[$record['service_slug'] . '|' . $record['stylist_slug']] ?? null;
+        $appointment = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $record['appointment_at']);
+        $dateErrors = DateTimeImmutable::getLastErrors();
+        $validAppointment = $appointment !== false
+            && ($dateErrors === false || ($dateErrors['warning_count'] === 0 && $dateErrors['error_count'] === 0))
+            && $appointment->format('Y-m-d H:i:s') === $record['appointment_at'];
+        $quotedAmount = $record['quoted_amount'];
+        $paymentStatus = $record['payment_status'];
+        $paidAmount = $record['paid_amount'];
+        $validPaidAmount = $paymentStatus === 'unpaid'
+            ? $paidAmount === '' || (is_numeric($paidAmount) && (float) $paidAmount === 0.0)
+            : is_numeric($paidAmount) && (float) $paidAmount >= 0 && (float) $paidAmount <= 10000000;
+        if ($record['client_name'] === '' || mb_strlen($record['client_name'], 'UTF-8') > 120
+            || !$pair || !$validAppointment || !is_numeric($quotedAmount) || (float) $quotedAmount < 0
+            || (float) $quotedAmount > 10000000
+            || !in_array($record['status'], ['pending', 'confirmed', 'completed', 'cancelled'], true)
+            || !in_array($paymentStatus, ['unpaid', 'paid'], true) || !$validPaidAmount) {
+            $errors[] = 'Row ' . $line . ': booking details are invalid; check the client, service/stylist, date, amounts, and statuses.';
+            continue;
+        }
+        $rows[] = [
+            'type' => 'booking',
+            'client_name' => $record['client_name'],
+            'service_id' => $pair['service_id'],
+            'stylist_id' => $pair['stylist_id'],
+            'appointment_at' => $record['appointment_at'],
+            'quoted_amount' => number_format((float) $quotedAmount, 2, '.', ''),
+            'status' => $record['status'],
+            'payment_status' => $paymentStatus,
+            'paid_amount' => $paymentStatus === 'paid' ? number_format((float) $paidAmount, 2, '.', '') : null,
+        ];
+    }
+    fclose($stream);
+    return ['rows' => $rows, 'errors' => $errors];
+}
+
+$route = trim((string) ($_GET['route'] ?? ''), '/');
+$method = $_SERVER['REQUEST_METHOD'];
+
+try {
+    $pdo = database($config);
+
+    if ($route === 'health' && $method === 'GET') {
+        respond(200, ['ok' => true, 'service' => 'Jen\'s Salon API']);
+    }
+
+    if ($route === 'services' && $method === 'GET') {
+        $services = $pdo->query(
+            'SELECT s.slug, s.name, s.category, s.description, s.price,
+                    GROUP_CONCAT(st.slug ORDER BY st.name SEPARATOR \',\') AS stylist_slugs
+             FROM services s
+             LEFT JOIN service_stylists ss ON ss.service_id = s.id
+             LEFT JOIN stylists st ON st.id = ss.stylist_id
+             WHERE s.is_active = 1
+             GROUP BY s.id
+             ORDER BY s.sort_order, s.name'
+        )->fetchAll();
+        foreach ($services as &$service) {
+            $service['price'] = (float) $service['price'];
+            $service['stylists'] = $service['stylist_slugs'] === null || $service['stylist_slugs'] === ''
+                ? [] : explode(',', $service['stylist_slugs']);
+            unset($service['stylist_slugs']);
+        }
+        unset($service);
+        respond(200, ['services' => $services]);
+    }
+
+    if ($route === 'stylists' && $method === 'GET') {
+        $stylists = $pdo->query(
+            'SELECT slug, name, role FROM stylists WHERE is_active = 1 ORDER BY sort_order, name'
+        )->fetchAll();
+        respond(200, ['stylists' => $stylists]);
+    }
+
+    if ($route === 'bookings' && $method === 'POST') {
+        ensureBookingPaymentMethodColumn($pdo);
+        $data = requestData();
+        $name = trim((string) ($data['client_name'] ?? ''));
+        $serviceSlug = $data['service'] ?? null;
+        $stylistSlug = $data['stylist'] ?? null;
+        $paymentMethod = strtolower(trim((string) ($data['payment_method'] ?? 'cash')));
+        $appointmentAt = dateTimeFromInput($data['appointment_date'] ?? null, $data['appointment_time'] ?? null);
+        if ($name === '' || !preg_match('~^.{1,120}$~us', $name) || !is_string($serviceSlug) || !is_string($stylistSlug)) {
+            respond(422, ['error' => 'Enter your name and choose a service and stylist.']);
+        }
+        if (!in_array($paymentMethod, ['cash', 'gcash'], true)) {
+            respond(422, ['error' => 'Choose a valid payment method (Cash or GCash).']);
+        }
+        $serviceQuery = $pdo->prepare(
+            'SELECT s.id, s.price FROM services s
+             JOIN service_stylists ss ON ss.service_id = s.id
+             JOIN stylists st ON st.id = ss.stylist_id
+             WHERE s.slug = ? AND s.is_active = 1 AND st.slug = ? AND st.is_active = 1'
+        );
+        $serviceQuery->execute([$serviceSlug, $stylistSlug]);
+        $service = $serviceQuery->fetch();
+        if (!$service) {
+            respond(422, ['error' => 'That service and stylist combination is not available. Refresh the page and try again.']);
+        }
+        $insert = $pdo->prepare(
+            'INSERT INTO bookings (client_name, service_id, stylist_id, appointment_at, quoted_amount, payment_method, reward_requested)
+             SELECT ?, ?, st.id, ?, ?, ?, ?
+             FROM stylists st WHERE st.slug = ?'
+        );
+        $insert->execute([
+            $name,
+            $service['id'],
+            $appointmentAt,
+            $service['price'],
+            $paymentMethod,
+            !empty($data['reward_requested']) ? 1 : 0,
+            $stylistSlug,
+        ]);
+        respond(201, [
+            'message' => 'Your appointment request was sent to the salon.',
+            'booking_id' => (int) $pdo->lastInsertId(),
+            'status' => 'pending',
+            'payment_method' => $paymentMethod,
+        ]);
+    }
+
+    if ($route === 'admin/session' && $method === 'GET') {
+        if (empty($_SESSION['csrf_token'])) {
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        }
+        respond(200, [
+            'authenticated' => !empty($_SESSION['admin_id']),
+            'csrf_token' => $_SESSION['csrf_token'],
+        ]);
+    }
+
+    if ($route === 'admin/login' && $method === 'POST') {
+        requireCsrf();
+        $data = requestData();
+        $username = trim((string) ($data['username'] ?? ''));
+        $password = $data['password'] ?? '';
+        if ($username === '' || !is_string($password)) {
+            respond(422, ['error' => 'Enter a username and password.']);
+        }
+        $query = $pdo->prepare('SELECT id, password_hash FROM admins WHERE username = ? AND is_active = 1');
+        $query->execute([$username]);
+        $admin = $query->fetch();
+        if (!$admin || !password_verify($password, $admin['password_hash'])) {
+            usleep(250000);
+            respond(401, ['error' => 'Incorrect username or password.']);
+        }
+        session_regenerate_id(true);
+        $_SESSION['admin_id'] = (int) $admin['id'];
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        respond(200, ['message' => 'Signed in.', 'csrf_token' => $_SESSION['csrf_token']]);
+    }
+
+    if ($route === 'admin/logout' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $_SESSION = [];
+        session_regenerate_id(true);
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        respond(200, ['message' => 'Signed out.']);
+    }
+
+    if ($route === 'admin/password' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $data = requestData();
+        $currentPassword = $data['current_password'] ?? '';
+        $newPassword = $data['new_password'] ?? '';
+        if (!is_string($currentPassword) || !is_string($newPassword) || strlen($newPassword) < 8 || strlen($newPassword) > 200) {
+            respond(422, ['error' => 'New password must contain at least 8 characters.']);
+        }
+        $query = $pdo->prepare('SELECT password_hash FROM admins WHERE id = ?');
+        $query->execute([$_SESSION['admin_id']]);
+        $admin = $query->fetch();
+        if (!$admin || !password_verify($currentPassword, $admin['password_hash'])) {
+            respond(422, ['error' => 'Current password is incorrect.']);
+        }
+        $update = $pdo->prepare('UPDATE admins SET password_hash = ? WHERE id = ?');
+        $update->execute([password_hash($newPassword, PASSWORD_DEFAULT), $_SESSION['admin_id']]);
+        respond(200, ['message' => 'Password updated.']);
+    }
+
+    if ($route === 'admin/summary' && $method === 'GET') {
+        requireAdmin();
+        $summary = $pdo->query(
+            'SELECT
+                (SELECT COUNT(*) FROM bookings WHERE DATE(appointment_at) = CURDATE() AND status <> \'cancelled\') AS bookings_today,
+                (SELECT COUNT(*) FROM bookings WHERE status = \'pending\') AS pending_bookings,
+                (SELECT COALESCE(SUM(paid_amount), 0) FROM bookings WHERE payment_status = \'paid\' AND status <> \'cancelled\' AND DATE(paid_at) = CURDATE()) AS income_today,
+                (SELECT COALESCE(SUM(paid_amount), 0) FROM bookings WHERE payment_status = \'paid\' AND status <> \'cancelled\' AND YEAR(paid_at) = YEAR(CURDATE()) AND MONTH(paid_at) = MONTH(CURDATE())) AS income_month'
+        )->fetch();
+        foreach ($summary as $key => $value) {
+            $summary[$key] = (float) $value;
+        }
+        respond(200, $summary);
+    }
+
+    if ($route === 'admin/report-data' && $method === 'GET') {
+        requireAdmin();
+        $summary = $pdo->query(
+            'SELECT
+                (SELECT COUNT(*) FROM bookings WHERE status <> \'cancelled\') AS bookings_total,
+                (SELECT COUNT(*) FROM bookings WHERE payment_status = \'paid\' AND status <> \'cancelled\') AS paid_bookings,
+                (SELECT COALESCE(SUM(paid_amount), 0) FROM bookings WHERE payment_status = \'paid\' AND status <> \'cancelled\') AS income_total'
+        )->fetch();
+        foreach ($summary as $key => $value) {
+            $summary[$key] = (float) $value;
+        }
+        ensureBookingPaymentMethodColumn($pdo);
+        $bookings = $pdo->query(
+            'SELECT b.id, b.client_name, s.name AS service_name, st.name AS stylist_name,
+                    b.appointment_at, b.quoted_amount, b.paid_amount, b.status, b.payment_status, b.payment_method
+             FROM bookings b
+             JOIN services s ON s.id = b.service_id
+             JOIN stylists st ON st.id = b.stylist_id
+             ORDER BY b.appointment_at DESC, b.id DESC'
+        )->fetchAll();
+        foreach ($bookings as &$booking) {
+            $booking['id'] = (int) $booking['id'];
+            $booking['quoted_amount'] = (float) $booking['quoted_amount'];
+            $booking['paid_amount'] = $booking['paid_amount'] === null ? null : (float) $booking['paid_amount'];
+        }
+        unset($booking);
+        $products = $pdo->query(
+            'SELECT name, sku, stock_quantity, low_stock_threshold, reminder
+             FROM products WHERE is_active = 1 ORDER BY name'
+        )->fetchAll();
+        foreach ($products as &$product) {
+            $product['stock_quantity'] = (int) $product['stock_quantity'];
+            $product['low_stock_threshold'] = (int) $product['low_stock_threshold'];
+        }
+        unset($product);
+        respond(200, ['summary' => $summary, 'bookings' => $bookings, 'products' => $products]);
+    }
+
+    if ($route === 'admin/bookings' && $method === 'GET') {
+        requireAdmin();
+        ensureBookingPaymentMethodColumn($pdo);
+        $bookings = $pdo->query(
+            'SELECT b.id, b.client_name, s.name AS service_name, st.name AS stylist_name,
+                    b.appointment_at, b.quoted_amount, b.paid_amount, b.status,
+                    b.payment_status, b.payment_method, b.reward_requested, b.created_at
+             FROM bookings b
+             JOIN services s ON s.id = b.service_id
+             JOIN stylists st ON st.id = b.stylist_id
+             ORDER BY b.created_at DESC, b.id DESC
+             LIMIT 100'
+        )->fetchAll();
+        foreach ($bookings as &$booking) {
+            $booking['id'] = (int) $booking['id'];
+            $booking['quoted_amount'] = (float) $booking['quoted_amount'];
+            $booking['paid_amount'] = $booking['paid_amount'] === null ? null : (float) $booking['paid_amount'];
+            $booking['reward_requested'] = (bool) $booking['reward_requested'];
+        }
+        unset($booking);
+        respond(200, ['bookings' => $bookings]);
+    }
+
+    if ($route === 'admin/bookings/update' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $data = requestData();
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        $status = $data['status'] ?? null;
+        $paymentStatus = $data['payment_status'] ?? null;
+        $amount = $data['paid_amount'] ?? null;
+        if (!$id || !in_array($status, ['pending', 'confirmed', 'completed', 'cancelled'], true)
+            || !in_array($paymentStatus, ['unpaid', 'paid'], true)) {
+            respond(422, ['error' => 'Booking update is invalid.']);
+        }
+        if ($paymentStatus === 'paid') {
+            if (!is_numeric($amount) || (float) $amount < 0 || (float) $amount > 10000000) {
+                respond(422, ['error' => 'Enter a valid collected amount.']);
+            }
+            $paidAmount = number_format((float) $amount, 2, '.', '');
+        } else {
+            $paidAmount = null;
+        }
+        $update = $pdo->prepare(
+            'UPDATE bookings
+             SET status = ?, payment_status = ?, paid_amount = ?,
+                 paid_at = CASE WHEN ? = \'paid\' THEN COALESCE(paid_at, NOW()) ELSE NULL END
+             WHERE id = ?'
+        );
+        $update->execute([$status, $paymentStatus, $paidAmount, $paymentStatus, $id]);
+        if ($update->rowCount() === 0) {
+            $exists = $pdo->prepare('SELECT id FROM bookings WHERE id = ?');
+            $exists->execute([$id]);
+            if (!$exists->fetch()) {
+                respond(404, ['error' => 'Booking not found.']);
+            }
+        }
+        respond(200, ['message' => 'Booking updated.']);
+    }
+
+    if ($route === 'admin/products' && $method === 'GET') {
+        requireAdmin();
+        $products = $pdo->query(
+            'SELECT id, name, sku, stock_quantity, low_stock_threshold, reminder
+             FROM products WHERE is_active = 1 ORDER BY name'
+        )->fetchAll();
+        foreach ($products as &$product) {
+            $product['id'] = (int) $product['id'];
+            $product['stock_quantity'] = (int) $product['stock_quantity'];
+            $product['low_stock_threshold'] = (int) $product['low_stock_threshold'];
+        }
+        unset($product);
+        respond(200, ['products' => $products]);
+    }
+
+    if ($route === 'admin/products/stock' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $data = requestData();
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        $quantity = filter_var($data['stock_quantity'] ?? null, FILTER_VALIDATE_INT);
+        if (!$id || $quantity === false || $quantity < 0 || $quantity > 1000000) {
+            respond(422, ['error' => 'Enter a valid non-negative stock quantity.']);
+        }
+        $update = $pdo->prepare('UPDATE products SET stock_quantity = ? WHERE id = ? AND is_active = 1');
+        $update->execute([$quantity, $id]);
+        if ($update->rowCount() === 0) {
+            $exists = $pdo->prepare('SELECT id FROM products WHERE id = ? AND is_active = 1');
+            $exists->execute([$id]);
+            if (!$exists->fetch()) {
+                respond(404, ['error' => 'Product not found.']);
+            }
+        }
+        respond(200, ['message' => 'Stock quantity updated.']);
+    }
+
+    if ($route === 'admin/reports' && $method === 'GET') {
+        requireAdmin();
+        $reports = $pdo->query(
+            'SELECT id, original_name, extension, file_size, uploaded_at, imported_at
+             FROM admin_reports ORDER BY uploaded_at DESC, id DESC'
+        )->fetchAll();
+        foreach ($reports as &$report) {
+            $report['id'] = (int) $report['id'];
+            $report['file_size'] = (int) $report['file_size'];
+        }
+        unset($report);
+        respond(200, ['reports' => $reports]);
+    }
+
+    if ($route === 'admin/reports/download' && $method === 'GET') {
+        requireAdmin();
+        $id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$id) {
+            respond(422, ['error' => 'Choose a valid uploaded report.']);
+        }
+        $query = $pdo->prepare('SELECT original_name, stored_name, extension FROM admin_reports WHERE id = ?');
+        $query->execute([$id]);
+        $report = $query->fetch();
+        if (!$report) {
+            respond(404, ['error' => 'Uploaded report not found.']);
+        }
+        $path = __DIR__ . DIRECTORY_SEPARATOR . 'private-reports' . DIRECTORY_SEPARATOR . $report['stored_name'];
+        if (!is_file($path) || !is_readable($path)) {
+            respond(404, ['error' => 'The stored report file is unavailable.']);
+        }
+        $contentTypes = [
+            'csv' => 'text/csv; charset=utf-8',
+            'doc' => 'application/msword',
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'pdf' => 'application/pdf',
+            'xls' => 'application/vnd.ms-excel',
+            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ];
+        $fallbackName = preg_replace('/[^A-Za-z0-9._-]/', '_', $report['original_name']) ?: 'report.' . $report['extension'];
+        header('Content-Type: ' . $contentTypes[$report['extension']]);
+        header('Content-Disposition: attachment; filename="' . $fallbackName . '"; filename*=UTF-8\'\'' . rawurlencode($report['original_name']));
+        header('X-Content-Type-Options: nosniff');
+        header('Content-Length: ' . filesize($path));
+        readfile($path);
+        exit;
+    }
+
+    if ($route === 'admin/reports/upload' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $file = $_FILES['report'] ?? null;
+        if (!is_array($file) || !isset($file['error'], $file['tmp_name'], $file['name'], $file['size'])) {
+            respond(422, ['error' => 'Choose a report file to upload.']);
+        }
+        if ($file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) {
+            respond(422, ['error' => 'The report upload did not complete. Try the upload again.']);
+        }
+        if ((int) $file['size'] < 1 || (int) $file['size'] > 10 * 1024 * 1024) {
+            respond(413, ['error' => 'Report files must be smaller than 10 MB.']);
+        }
+        $originalName = basename(str_replace('\\', '/', (string) $file['name']));
+        $originalName = mb_substr(preg_replace('/[\x00-\x1F\x7F]/u', '', $originalName) ?: 'report', 0, 255, 'UTF-8');
+        $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+        $allowedExtensions = ['csv', 'doc', 'docx', 'pdf', 'xls', 'xlsx'];
+        if (!in_array($extension, $allowedExtensions, true)) {
+            respond(415, ['error' => 'Upload a Word, PDF, or Excel report.']);
+        }
+        $signature = file_get_contents($file['tmp_name'], false, null, 0, 8);
+        $validSignature = match ($extension) {
+            'pdf' => is_string($signature) && str_starts_with($signature, '%PDF-'),
+            'docx', 'xlsx' => is_string($signature) && str_starts_with($signature, "PK\x03\x04"),
+            'doc', 'xls' => is_string($signature) && str_starts_with($signature, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1"),
+            'csv' => is_string($signature) && !str_contains($signature, "\0"),
+        };
+        if (!$validSignature) {
+            respond(415, ['error' => 'The file contents do not match the selected report format.']);
+        }
+        $storageDirectory = __DIR__ . DIRECTORY_SEPARATOR . 'private-reports';
+        if (!is_dir($storageDirectory) && !mkdir($storageDirectory, 0700, true) && !is_dir($storageDirectory)) {
+            respond(500, ['error' => 'The report archive could not be created.']);
+        }
+        $sha256 = hash_file('sha256', $file['tmp_name']);
+        $duplicate = $pdo->prepare('SELECT id FROM admin_reports WHERE sha256 = ?');
+        $duplicate->execute([$sha256]);
+        if ($duplicate->fetchColumn()) {
+            respond(409, ['error' => 'This exact report file has already been uploaded.']);
+        }
+        $storedName = bin2hex(random_bytes(16));
+        $storedPath = $storageDirectory . DIRECTORY_SEPARATOR . $storedName;
+        if (!move_uploaded_file($file['tmp_name'], $storedPath)) {
+            respond(500, ['error' => 'The report file could not be saved.']);
+        }
+        try {
+            $insert = $pdo->prepare(
+                'INSERT INTO admin_reports (original_name, stored_name, extension, file_size, sha256, uploaded_by)
+                 VALUES (?, ?, ?, ?, ?, ?)'
+            );
+            $insert->execute([
+                $originalName,
+                $storedName,
+                $extension,
+                (int) $file['size'],
+                $sha256,
+                (int) $_SESSION['admin_id'],
+            ]);
+        } catch (PDOException $error) {
+            unlink($storedPath);
+            if ($error->getCode() === '23000') {
+                respond(409, ['error' => 'This exact report file has already been uploaded.']);
+            }
+            throw $error;
+        }
+        $preview = [
+            'importable' => false,
+            'bookings' => 0,
+            'inventory' => 0,
+            'errors' => [],
+            'message' => 'This file is stored in the report archive. Only the provided CSV template can import rows.',
+        ];
+        if ($extension === 'csv') {
+            $parsed = parseReportCsv($pdo, $storedPath);
+            $preview['errors'] = $parsed['errors'];
+            $preview['bookings'] = count(array_filter($parsed['rows'], static fn ($row): bool => $row['type'] === 'booking'));
+            $preview['inventory'] = count(array_filter($parsed['rows'], static fn ($row): bool => $row['type'] === 'inventory'));
+            $preview['importable'] = $parsed['errors'] === [] && $parsed['rows'] !== [];
+            $preview['message'] = $preview['importable']
+                ? 'Preview: ' . $preview['bookings'] . ' booking row(s) and ' . $preview['inventory'] . ' inventory row(s) are ready. Confirm to import.'
+                : 'The CSV is archived, but it is not ready to import.';
+        }
+        respond(201, [
+            'message' => 'Report uploaded.',
+            'report' => [
+                'id' => (int) $pdo->lastInsertId(),
+                'original_name' => $originalName,
+                'extension' => $extension,
+            ],
+            'preview' => $preview,
+        ]);
+    }
+
+    if ($route === 'admin/reports/import' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $data = requestData();
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$id) {
+            respond(422, ['error' => 'Choose a valid uploaded CSV report.']);
+        }
+        $query = $pdo->prepare('SELECT stored_name, extension, imported_at FROM admin_reports WHERE id = ?');
+        $query->execute([$id]);
+        $report = $query->fetch();
+        if (!$report) {
+            respond(404, ['error' => 'Uploaded report not found.']);
+        }
+        if ($report['extension'] !== 'csv') {
+            respond(422, ['error' => 'Only CSV files made from the provided Excel template can be imported.']);
+        }
+        if ($report['imported_at'] !== null) {
+            respond(409, ['error' => 'This report has already been imported.']);
+        }
+        $path = __DIR__ . DIRECTORY_SEPARATOR . 'private-reports' . DIRECTORY_SEPARATOR . $report['stored_name'];
+        if (!is_file($path) || !is_readable($path)) {
+            respond(404, ['error' => 'The stored report file is unavailable.']);
+        }
+        $parsed = parseReportCsv($pdo, $path);
+        if ($parsed['errors'] !== []) {
+            respond(422, ['error' => 'The CSV contains invalid rows.', 'details' => $parsed['errors']]);
+        }
+        if ($parsed['rows'] === []) {
+            respond(422, ['error' => 'The CSV has no data rows to import.']);
+        }
+        $bookingInsert = $pdo->prepare(
+            'INSERT INTO bookings
+             (client_name, service_id, stylist_id, appointment_at, quoted_amount, paid_amount, paid_at, status, payment_status)
+             VALUES (?, ?, ?, ?, ?, ?, IF(? = \'paid\', NOW(), NULL), ?, ?)'
+        );
+        $inventoryUpdate = $pdo->prepare('UPDATE products SET stock_quantity = ? WHERE id = ? AND is_active = 1');
+        $counts = ['bookings' => 0, 'inventory' => 0];
+        $pdo->beginTransaction();
+        try {
+            foreach ($parsed['rows'] as $row) {
+                if ($row['type'] === 'inventory') {
+                    $inventoryUpdate->execute([$row['quantity'], $row['product_id']]);
+                    if ($inventoryUpdate->rowCount() === 0) {
+                        $exists = $pdo->prepare('SELECT id FROM products WHERE id = ? AND is_active = 1');
+                        $exists->execute([$row['product_id']]);
+                        if (!$exists->fetch()) {
+                            throw new RuntimeException('An inventory product changed during import. No rows were imported.');
+                        }
+                    }
+                    $counts['inventory']++;
+                    continue;
+                }
+                $bookingInsert->execute([
+                    $row['client_name'],
+                    $row['service_id'],
+                    $row['stylist_id'],
+                    $row['appointment_at'],
+                    $row['quoted_amount'],
+                    $row['paid_amount'],
+                    $row['payment_status'],
+                    $row['status'],
+                    $row['payment_status'],
+                ]);
+                $counts['bookings']++;
+            }
+            $markImported = $pdo->prepare('UPDATE admin_reports SET imported_at = NOW() WHERE id = ? AND imported_at IS NULL');
+            $markImported->execute([$id]);
+            if ($markImported->rowCount() !== 1) {
+                throw new RuntimeException('This report was already imported. No rows were imported.');
+            }
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+        respond(200, ['message' => 'Report imported.', 'bookings' => $counts['bookings'], 'inventory' => $counts['inventory']]);
+    }
+
+    if ($route === 'rfid/status' && $method === 'POST') {
+        if ($config['rfid_api_key'] === '') {
+            respond(503, ['error' => 'RFID API key is not configured on the server.']);
+        }
+        $apiKey = $_SERVER['HTTP_X_RFID_KEY'] ?? '';
+        if (!is_string($apiKey) || !hash_equals($config['rfid_api_key'], $apiKey)) {
+            respond(401, ['error' => 'RFID device is not authorized.']);
+        }
+        $data = requestData();
+        $storageDirectory = __DIR__ . DIRECTORY_SEPARATOR . 'private-reports';
+        if (!is_dir($storageDirectory)) {
+            @mkdir($storageDirectory, 0700, true);
+        }
+        $statusPayload = [
+            'device_ip' => substr(preg_replace('/[^0-9a-fA-F.:]/', '', (string) ($data['device_ip'] ?? ($_SERVER['REMOTE_ADDR'] ?? ''))), 0, 45),
+            'reader_ready' => !empty($data['reader_ready']),
+            'version_reg' => substr(preg_replace('/[^0-9a-fA-FxX]/', '', (string) ($data['version_reg'] ?? '')), 0, 8),
+            'tx_control' => substr(preg_replace('/[^0-9a-fA-FxX]/', '', (string) ($data['tx_control'] ?? '')), 0, 8),
+            'antenna_on' => !empty($data['antenna_on']),
+            'rssi' => isset($data['rssi']) && is_numeric($data['rssi']) ? (int) $data['rssi'] : null,
+            'reported_at' => date('Y-m-d H:i:s'),
+            'reported_unix' => time(),
+        ];
+        file_put_contents(
+            $storageDirectory . DIRECTORY_SEPARATOR . 'rfid-device-status.json',
+            json_encode($statusPayload, JSON_UNESCAPED_SLASHES)
+        );
+        respond(200, ['ok' => true]);
+    }
+
+    if ($route === 'rfid/latest' && $method === 'GET') {
+        $latest = $pdo->query(
+            'SELECT r.id, r.card_uid, r.result, r.scanned_at,
+                    c.id AS client_id, c.name AS client_name, c.loyalty_points
+             FROM rfid_scans r
+             LEFT JOIN clients c ON c.id = r.client_id
+             ORDER BY r.scanned_at DESC, r.id DESC
+             LIMIT 1'
+        )->fetch();
+        if ($latest) {
+            $latest['id'] = (int) $latest['id'];
+            $latest['client_id'] = $latest['client_id'] === null ? null : (int) $latest['client_id'];
+            $latest['loyalty_points'] = $latest['loyalty_points'] === null ? 0 : (int) $latest['loyalty_points'];
+            $latest['reward_threshold'] = 250;
+            $latest['reward_unlocked'] = $latest['result'] === 'recognized' && $latest['loyalty_points'] >= 250;
+        }
+        $device = null;
+        $statusFile = __DIR__ . DIRECTORY_SEPARATOR . 'private-reports' . DIRECTORY_SEPARATOR . 'rfid-device-status.json';
+        if (is_file($statusFile)) {
+            $decoded = json_decode((string) file_get_contents($statusFile), true);
+            if (is_array($decoded) && isset($decoded['reported_unix'])) {
+                $secondsAgo = max(0, time() - (int) $decoded['reported_unix']);
+                $device = [
+                    'online' => $secondsAgo <= 25,
+                    'seconds_ago' => $secondsAgo,
+                    'device_ip' => (string) ($decoded['device_ip'] ?? ''),
+                    'reader_ready' => !empty($decoded['reader_ready']),
+                    'version_reg' => (string) ($decoded['version_reg'] ?? ''),
+                    'tx_control' => (string) ($decoded['tx_control'] ?? ''),
+                    'antenna_on' => !empty($decoded['antenna_on']),
+                    'rssi' => $decoded['rssi'] ?? null,
+                    'reported_at' => (string) ($decoded['reported_at'] ?? ''),
+                ];
+            }
+        }
+        $configured = $config['rfid_api_key'] !== '';
+        $problem = null;
+        if (!$configured) {
+            $problem = 'Server RFID API key (SALON_RFID_API_KEY) is not configured.';
+        } elseif (!$device || !$device['online']) {
+            $problem = 'ESP32 is offline or not reaching this PC. Check USB power, Wi-Fi (realme C53), and ensure Arduino IDE uses Flash Size: 4MB (not 8MB).';
+        } elseif (!$device['reader_ready']) {
+            $problem = 'ESP32 is online, but the RC522 module is NOT detected (' . ($device['version_reg'] ?: '0x00') . '). Check 3.3V power, GND, and SPI wires (SDA=D5, SCK=D18, MOSI=D23, MISO=D19, RST=D22).';
+        } elseif (!$device['antenna_on']) {
+            $problem = 'RC522 chip responded (' . $device['version_reg'] . '), but its 13.56 MHz RF antenna is OFF (TxControl=' . $device['tx_control'] . '). Check 3.3V power stability.';
+        }
+        respond(200, [
+            'configured' => $configured,
+            'db_ok' => true,
+            'device' => $device,
+            'problem' => $problem,
+            'latest_scan' => $latest ?: null,
+        ]);
+    }
+
+    if ($route === 'admin/rfid' && $method === 'GET') {
+        requireAdmin();
+        $clients = $pdo->query(
+            'SELECT id, name, rfid_uid, loyalty_points, is_active, created_at
+             FROM clients
+             ORDER BY created_at DESC, id DESC'
+        )->fetchAll();
+        foreach ($clients as &$clientRow) {
+            $clientRow['id'] = (int) $clientRow['id'];
+            $clientRow['loyalty_points'] = (int) $clientRow['loyalty_points'];
+            $clientRow['is_active'] = (bool) $clientRow['is_active'];
+        }
+        unset($clientRow);
+        $scans = $pdo->query(
+            'SELECT r.id, r.client_id, c.name AS client_name, c.loyalty_points, r.card_uid, r.result, r.scanned_at
+             FROM rfid_scans r
+             LEFT JOIN clients c ON c.id = r.client_id
+             ORDER BY r.scanned_at DESC, r.id DESC
+             LIMIT 50'
+        )->fetchAll();
+        foreach ($scans as &$scanRow) {
+            $scanRow['id'] = (int) $scanRow['id'];
+            $scanRow['client_id'] = $scanRow['client_id'] === null ? null : (int) $scanRow['client_id'];
+            $scanRow['loyalty_points'] = $scanRow['loyalty_points'] === null ? 0 : (int) $scanRow['loyalty_points'];
+        }
+        unset($scanRow);
+        respond(200, [
+            'configured' => $config['rfid_api_key'] !== '',
+            'clients' => $clients,
+            'scans' => $scans,
+        ]);
+    }
+
+    if ($route === 'admin/rfid/clients' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $data = requestData();
+        $name = trim((string) ($data['name'] ?? ''));
+        $uid = strtoupper(preg_replace('/[^A-F0-9]/i', '', (string) ($data['rfid_uid'] ?? '')));
+        $pointsRaw = $data['loyalty_points'] ?? 0;
+        $points = $pointsRaw === '' ? 0 : filter_var($pointsRaw, FILTER_VALIDATE_INT);
+        if ($name === '' || !preg_match('~^.{1,120}$~us', $name)) {
+            respond(422, ['error' => 'Enter a valid client name (1 to 120 characters).']);
+        }
+        if ($uid === '' || strlen($uid) > 32) {
+            respond(422, ['error' => 'Enter a valid hexadecimal RFID card UID (e.g. 04A1B2C3).']);
+        }
+        if ($points === false || $points < 0 || $points > 1000000) {
+            respond(422, ['error' => 'Loyalty points must be between 0 and 1,000,000.']);
+        }
+        try {
+            $insert = $pdo->prepare('INSERT INTO clients (name, rfid_uid, loyalty_points, is_active) VALUES (?, ?, ?, 1)');
+            $insert->execute([$name, $uid, $points]);
+        } catch (PDOException $error) {
+            if ($error->getCode() === '23000') {
+                respond(409, ['error' => 'That RFID card UID is already registered to a client.']);
+            }
+            throw $error;
+        }
+        respond(201, [
+            'message' => 'RFID card registered.',
+            'client' => [
+                'id' => (int) $pdo->lastInsertId(),
+                'name' => $name,
+                'rfid_uid' => $uid,
+                'loyalty_points' => $points,
+                'is_active' => true,
+            ],
+        ]);
+    }
+
+    if ($route === 'admin/rfid/clients/name' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $data = requestData();
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        $name = trim((string) ($data['name'] ?? ''));
+        if (!$id || $name === '' || !preg_match('~^.{1,120}$~us', $name)) {
+            respond(422, ['error' => 'Enter a valid client name (1 to 120 characters).']);
+        }
+        $update = $pdo->prepare('UPDATE clients SET name = ? WHERE id = ?');
+        $update->execute([$name, $id]);
+        if ($update->rowCount() === 0) {
+            $exists = $pdo->prepare('SELECT id FROM clients WHERE id = ?');
+            $exists->execute([$id]);
+            if (!$exists->fetch()) {
+                respond(404, ['error' => 'RFID client not found.']);
+            }
+        }
+        respond(200, ['message' => 'Client name updated.', 'name' => $name]);
+    }
+
+    if ($route === 'admin/rfid/clients/points' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $data = requestData();
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        $points = filter_var($data['loyalty_points'] ?? null, FILTER_VALIDATE_INT);
+        if (!$id || $points === false || $points < 0 || $points > 1000000) {
+            respond(422, ['error' => 'Enter a valid non-negative loyalty points balance.']);
+        }
+        $update = $pdo->prepare('UPDATE clients SET loyalty_points = ? WHERE id = ?');
+        $update->execute([$points, $id]);
+        if ($update->rowCount() === 0) {
+            $exists = $pdo->prepare('SELECT id FROM clients WHERE id = ?');
+            $exists->execute([$id]);
+            if (!$exists->fetch()) {
+                respond(404, ['error' => 'RFID client not found.']);
+            }
+        }
+        respond(200, ['message' => 'Loyalty points updated.', 'loyalty_points' => $points]);
+    }
+
+    if ($route === 'admin/rfid/clients/status' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $data = requestData();
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$id || !isset($data['is_active'])) {
+            respond(422, ['error' => 'Invalid RFID client update.']);
+        }
+        $isActive = !empty($data['is_active']) ? 1 : 0;
+        $update = $pdo->prepare('UPDATE clients SET is_active = ? WHERE id = ?');
+        $update->execute([$isActive, $id]);
+        if ($update->rowCount() === 0) {
+            $exists = $pdo->prepare('SELECT id FROM clients WHERE id = ?');
+            $exists->execute([$id]);
+            if (!$exists->fetch()) {
+                respond(404, ['error' => 'RFID client not found.']);
+            }
+        }
+        respond(200, ['message' => $isActive ? 'RFID card activated.' : 'RFID card deactivated.']);
+    }
+
+    if ($route === 'admin/rfid/clients/delete' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        $data = requestData();
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$id) {
+            respond(422, ['error' => 'Choose a valid RFID client to delete.']);
+        }
+        $delete = $pdo->prepare('DELETE FROM clients WHERE id = ?');
+        $delete->execute([$id]);
+        if ($delete->rowCount() === 0) {
+            respond(404, ['error' => 'RFID client not found.']);
+        }
+        respond(200, ['message' => 'RFID client removed.']);
+    }
+
+    if ($route === 'rfid/scan' && $method === 'POST') {
+        if ($config['rfid_api_key'] === '') {
+            respond(503, ['error' => 'RFID API key is not configured on the server.']);
+        }
+        $apiKey = $_SERVER['HTTP_X_RFID_KEY'] ?? '';
+        if (!is_string($apiKey) || !hash_equals($config['rfid_api_key'], $apiKey)) {
+            respond(401, ['error' => 'RFID device is not authorized.']);
+        }
+        $data = requestData();
+        $uid = strtoupper(preg_replace('/[^A-F0-9]/i', '', (string) ($data['card_uid'] ?? '')));
+        if ($uid === '' || strlen($uid) > 32) {
+            respond(422, ['error' => 'A valid RFID card UID is required.']);
+        }
+        $clientQuery = $pdo->prepare('SELECT id, name, loyalty_points, is_active FROM clients WHERE rfid_uid = ?');
+        $clientQuery->execute([$uid]);
+        $client = $clientQuery->fetch();
+        $pointsPerTap = 50;
+        $autoRegistered = false;
+
+        if ($client && !(int) $client['is_active']) {
+            $scan = $pdo->prepare('INSERT INTO rfid_scans (client_id, card_uid, result) VALUES (?, ?, ?)');
+            $scan->execute([$client['id'], $uid, 'unknown']);
+            respond(403, ['error' => 'Card is deactivated.', 'recognized' => false]);
+        }
+
+        if (!$client) {
+            $defaultName = 'Client ' . $uid;
+            $create = $pdo->prepare('INSERT INTO clients (name, rfid_uid, loyalty_points, is_active) VALUES (?, ?, ?, 1)');
+            $create->execute([$defaultName, $uid, $pointsPerTap]);
+            $clientId = (int) $pdo->lastInsertId();
+            $clientName = $defaultName;
+            $newPoints = $pointsPerTap;
+            $autoRegistered = true;
+        } else {
+            $clientId = (int) $client['id'];
+            $clientName = $client['name'];
+            $newPoints = (int) $client['loyalty_points'] + $pointsPerTap;
+            $award = $pdo->prepare('UPDATE clients SET loyalty_points = ? WHERE id = ?');
+            $award->execute([$newPoints, $clientId]);
+        }
+
+        $scan = $pdo->prepare('INSERT INTO rfid_scans (client_id, card_uid, result) VALUES (?, ?, ?)');
+        $scan->execute([$clientId, $uid, 'recognized']);
+
+        respond(200, [
+            'recognized' => true,
+            'auto_registered' => $autoRegistered,
+            'client' => [
+                'id' => $clientId,
+                'name' => $clientName,
+                'loyalty_points' => $newPoints,
+                'points_added' => $pointsPerTap,
+                'reward_threshold' => 250,
+                'reward_unlocked' => $newPoints >= 250,
+            ],
+            'message' => $autoRegistered
+                ? 'New card auto-registered. +' . $pointsPerTap . ' loyalty points.'
+                : 'Card recognized. +' . $pointsPerTap . ' loyalty points.',
+        ]);
+    }
+
+    respond(404, ['error' => 'API route not found.']);
+} catch (PDOException $error) {
+    error_log('Salon API database error: ' . $error->getMessage());
+    respond(503, ['error' => 'Salon database is unavailable. Check the Laragon database service and setup instructions.']);
+} catch (Throwable $error) {
+    error_log('Salon API error: ' . $error->getMessage());
+    respond(500, ['error' => 'The request could not be completed. Check the PHP error log.']);
+}
