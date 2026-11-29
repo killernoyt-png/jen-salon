@@ -25,6 +25,34 @@
 	const STATIC_DB_KEY = 'jen_salon_static_db_v1';
 	const STATIC_AUTH_KEY = 'jen_salon_static_admin_auth';
 	const STATIC_MODE_NOTE = 'Static browser mode — bookings and changes are saved in this browser.';
+	const ADMIN_TAB_KEY = 'jen_salon_admin_tab';
+	const ADMIN_TABS = ['overview', 'bookings', 'reports', 'inventory', 'rfid', 'password'];
+	let activeAdminTab = 'overview';
+
+	function setAdminTab(tabName) {
+		const nextTab = ADMIN_TABS.includes(tabName) ? tabName : 'overview';
+		activeAdminTab = nextTab;
+		window.sessionStorage.setItem(ADMIN_TAB_KEY, nextTab);
+		document.querySelectorAll('.admin-tab[data-admin-tab]').forEach((tab) => {
+			const isActive = tab.dataset.adminTab === nextTab;
+			tab.classList.toggle('active', isActive);
+			tab.setAttribute('aria-selected', String(isActive));
+		});
+		document.querySelectorAll('.admin-panel[data-admin-panel]').forEach((panel) => {
+			const shouldShow = panel.dataset.adminPanel === nextTab;
+			panel.hidden = !shouldShow;
+			if (shouldShow) {
+				void panel.offsetWidth;
+			}
+		});
+		if (nextTab === 'password') {
+			document.querySelector('#admin-current-password')?.focus();
+		} else if (nextTab === 'bookings') {
+			refreshBookingsLive(true);
+		} else if (nextTab === 'rfid') {
+			loadRfidPanel();
+		}
+	}
 
 	function defaultStaticProducts() {
 		return [
@@ -317,6 +345,7 @@
 		loginView.classList.remove('admin-hidden');
 		dashboardView.classList.add('admin-hidden');
 		loginMessage.textContent = message;
+		window.sessionStorage.removeItem(ADMIN_TAB_KEY);
 		clearInterval(refreshTimer);
 		clearInterval(rfidPollTimer);
 		clearInterval(bookingsPollTimer);
@@ -328,6 +357,10 @@
 		loginView.classList.add('admin-hidden');
 		dashboardView.classList.remove('admin-hidden');
 		startAdminClock();
+		const jumpToRfid = window.sessionStorage.getItem('salon_scroll_to_rfid') === '1';
+		if (jumpToRfid) window.sessionStorage.removeItem('salon_scroll_to_rfid');
+		const initialTab = jumpToRfid ? 'rfid' : (window.sessionStorage.getItem(ADMIN_TAB_KEY) || 'overview');
+		setAdminTab(initialTab);
 		loadDashboard();
 		clearInterval(refreshTimer);
 		refreshTimer = setInterval(() => {
@@ -344,12 +377,6 @@
 			if (isAdminPage() && !dashboardView.classList.contains('admin-hidden')) refreshBookingsLive();
 			else clearInterval(bookingsPollTimer);
 		}, 5000);
-		if (window.sessionStorage.getItem('salon_scroll_to_rfid') === '1') {
-			window.sessionStorage.removeItem('salon_scroll_to_rfid');
-			setTimeout(() => {
-				document.querySelector('#admin-rfid-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-			}, 120);
-		}
 	}
 
 	async function checkSession() {
@@ -366,11 +393,17 @@
 	}
 
 	function renderMetrics(summary) {
+		const pending = Number(summary.pending_bookings || 0);
+		const pendingBadge = document.querySelector('#admin-pending-badge');
+		if (pendingBadge) {
+			pendingBadge.textContent = pending.toLocaleString();
+			pendingBadge.hidden = pending <= 0;
+		}
 		const metrics = [
 			['Income today', currency(summary.income_today)],
 			['Income this month', currency(summary.income_month)],
 			['Bookings today', Number(summary.bookings_today).toLocaleString()],
-			['Pending bookings', Number(summary.pending_bookings).toLocaleString()]
+			['Pending bookings', pending.toLocaleString()]
 		];
 		document.querySelector('#admin-metrics').innerHTML = metrics.map(([label, value]) =>
 			`<article class="admin-metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></article>`
@@ -1073,8 +1106,11 @@
 		}
 	});
 
-	document.querySelector('#admin-jump-rfid')?.addEventListener('click', () => {
-		document.querySelector('#admin-rfid-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+	document.querySelectorAll('.admin-tab[data-admin-tab]').forEach((tab) => {
+		tab.addEventListener('click', () => setAdminTab(tab.dataset.adminTab));
+	});
+	document.querySelectorAll('[data-admin-goto]').forEach((button) => {
+		button.addEventListener('click', () => setAdminTab(button.dataset.adminGoto));
 	});
 	document.querySelector('#admin-rfid-refresh')?.addEventListener('click', loadRfidPanel);
 	document.querySelector('#admin-rfid-use-latest')?.addEventListener('click', () => {
@@ -1116,9 +1152,6 @@
 		} catch (error) {
 			document.querySelector('#admin-last-updated').textContent = `Sign-out failed: ${error.message}`;
 		}
-	});
-	document.querySelector('#admin-change-password').addEventListener('click', () => {
-		passwordForm.classList.toggle('admin-hidden');
 	});
 	passwordForm.addEventListener('submit', async (event) => {
 		event.preventDefault();

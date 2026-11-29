@@ -719,6 +719,113 @@
 		.admin-greeting { color: var(--rose-dark); font-size: 13.5px; font-weight: 700; line-height: 1.5; }
 		.admin-philippine-time, .admin-data-status { color: var(--muted); font-size: 12px; line-height: 1.5; }
 		.admin-toolbar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 16px; }
+		.admin-nav-bar {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			justify-content: space-between;
+			gap: 10px;
+			margin: 20px 0 18px;
+			padding: 10px 12px;
+			background: linear-gradient(180deg, #fffdfa 0%, #f8f0ea 100%);
+			border: 1px solid var(--border);
+			border-radius: 16px;
+			box-shadow: var(--shadow-sm);
+		}
+		.admin-tabs, .admin-nav-actions {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 6px;
+		}
+		.admin-tab {
+			display: inline-flex;
+			align-items: center;
+			gap: 7px;
+			min-height: 38px;
+			padding: 0 15px;
+			color: var(--rose-deep);
+			background: transparent;
+			border: 1px solid transparent;
+			border-radius: 22px;
+			font-size: 12.5px;
+			font-weight: 600;
+			transition: background .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+		}
+		.admin-tab:hover {
+			background: rgba(134, 82, 96, .09);
+			border-color: rgba(134, 82, 96, .16);
+			transform: translateY(-1px);
+		}
+		.admin-tab.active {
+			color: white;
+			background: linear-gradient(135deg, #8f5866 0%, #643543 100%);
+			border-color: var(--rose-dark);
+			box-shadow: 0 6px 14px rgba(82, 40, 53, .22);
+		}
+		.admin-tab-badge {
+			display: inline-grid;
+			min-width: 20px;
+			height: 20px;
+			padding: 0 6px;
+			place-items: center;
+			color: var(--rose-deep);
+			background: var(--rose-soft);
+			border-radius: 12px;
+			font-size: 10.5px;
+			font-weight: 700;
+			line-height: 1;
+		}
+		.admin-tab-badge[hidden] { display: none; }
+		.admin-tab.active .admin-tab-badge {
+			color: white;
+			background: rgba(255, 255, 255, .22);
+		}
+		.admin-panel[hidden] { display: none; }
+		.admin-panel:not([hidden]) {
+			animation: pageViewEnter .3s cubic-bezier(.22, 1, .36, 1) both;
+		}
+		.admin-panel > .admin-card:first-child { margin-top: 0; }
+		.admin-quick-grid {
+			display: grid;
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+			gap: 12px;
+			margin-top: 16px;
+		}
+		.admin-quick-card {
+			display: grid;
+			gap: 6px;
+			padding: 18px;
+			text-align: left;
+			color: var(--ink);
+			background: linear-gradient(180deg, #fffdfa 0%, #faf3ee 100%);
+			border: 1px solid var(--border);
+			border-radius: 15px;
+			box-shadow: var(--shadow-sm);
+			transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+		}
+		.admin-quick-card:hover {
+			transform: translateY(-3px);
+			border-color: rgba(134, 82, 96, .34);
+			box-shadow: var(--shadow-md);
+		}
+		.admin-quick-card strong {
+			color: var(--rose-deep);
+			font-family: 'Playfair Display', Georgia, serif;
+			font-size: 17px;
+			font-weight: 600;
+		}
+		.admin-quick-card span {
+			color: var(--muted);
+			font-size: 12px;
+			line-height: 1.5;
+		}
+		.admin-password-header {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 12px;
+		}
 		.admin-secondary-button {
 			min-height: 36px;
 			padding: 0 14px;
@@ -733,7 +840,8 @@
 		}
 		.admin-secondary-button:hover { background: linear-gradient(180deg, #fffbfa 0%, #eedce0 100%); border-color: var(--rose); box-shadow: 0 5px 12px rgba(82, 40, 53, .13); transform: translateY(-1px); }
 		.admin-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 12px 0 0; }
-		.admin-metric { padding: 16px 17px; border-top: 3px solid var(--rose); }
+		.admin-metric { padding: 16px 17px; border-top: 3px solid var(--rose); transition: transform .18s ease, box-shadow .18s ease; }
+		.admin-metric:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
 		.admin-metric span { display: block; color: var(--muted); font-size: 12px; font-weight: 500; }
 		.admin-metric strong { display: block; margin-top: 7px; color: var(--rose-deep); font-family: 'Playfair Display', Georgia, serif; font-size: 25px; font-weight: 600; }
 		.admin-report-content { display: grid; gap: 16px; padding: 17px 18px; }
@@ -752,6 +860,8 @@
 		.admin-card-heading p { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
 		.admin-table-wrap { overflow-x: auto; }
 		.admin-table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+		.admin-table tbody tr { transition: background .15s ease; }
+		.admin-table tbody tr:hover { background: rgba(134, 82, 96, .045); }
 		.admin-table th, .admin-table td { padding: 11px 14px; border-bottom: 1px solid #ece0da; font-size: 12px; }
 		.admin-table th { color: var(--rose-dark); background: #f7efeb; font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; }
 		.admin-table select, .admin-table input { min-height: 34px; padding: 0 8px; color: var(--ink); background: white; border: 1px solid #d7c5c2; border-radius: 7px; font: inherit; font-size: 12px; }
@@ -856,6 +966,7 @@
 			.home-step3-layout { grid-template-columns: 1fr; }
 			.stylist-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 			.admin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+			.admin-quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 		}
 		@media (max-width: 680px) {
 			.site-header { height: 72px; padding: 0 18px; }
@@ -890,7 +1001,7 @@
 		@media (max-width: 380px) {
 			.header-actions > .pill-button { gap: 5px; padding: 0 9px; font-size: 9px; }
 			.menu-toggle { width: 36px; height: 36px; }
-			.about-details, .service-grid, .home-service-grid, .stylist-grid, .booking-details { grid-template-columns: 1fr; }
+			.about-details, .service-grid, .home-service-grid, .admin-quick-grid, .stylist-grid, .booking-details { grid-template-columns: 1fr; }
 			.booking-card { padding: 15px; }
 		}
 		@media (prefers-reduced-motion: reduce) {
@@ -1276,109 +1387,156 @@
 					</form>
 				</div>
 				<div id="admin-dashboard-view" class="admin-hidden">
-					<div class="admin-toolbar-actions" role="group" aria-label="Account actions">
-						<button class="admin-secondary-button" id="admin-jump-rfid" type="button">RFID settings</button>
-						<button class="admin-secondary-button" id="admin-change-password" type="button">Change password</button>
-						<button class="admin-secondary-button" id="admin-logout" type="button">Sign out</button>
+					<nav class="admin-nav-bar" aria-label="Admin dashboard sections">
+						<div class="admin-tabs" role="tablist" aria-label="Admin sections">
+							<button class="admin-tab active" type="button" role="tab" aria-selected="true" data-admin-tab="overview">Admin</button>
+							<button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="bookings">Recent bookings <span class="admin-tab-badge" id="admin-pending-badge" hidden>0</span></button>
+							<button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="reports">Reports</button>
+							<button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="inventory">Inventory</button>
+							<button class="admin-tab" id="admin-jump-rfid" type="button" role="tab" aria-selected="false" data-admin-tab="rfid">RFID settings</button>
+						</div>
+						<div class="admin-nav-actions" role="group" aria-label="Account actions">
+							<button class="admin-tab" id="admin-change-password" type="button" role="tab" aria-selected="false" data-admin-tab="password">Change password</button>
+							<button class="admin-secondary-button" id="admin-logout" type="button">Sign out</button>
+						</div>
+					</nav>
+
+					<div class="admin-panel" data-admin-panel="overview">
+						<section class="admin-card admin-overview-container" aria-labelledby="admin-overview-title">
+							<div class="admin-toolbar">
+								<strong id="admin-overview-title">Salon overview</strong>
+							</div>
+							<div class="admin-grid" id="admin-metrics"></div>
+						</section>
+						<div class="admin-quick-grid" aria-label="Quick sections">
+							<button class="admin-quick-card" type="button" data-admin-goto="bookings">
+								<strong>Recent bookings</strong>
+								<span>Manage client appointments, statuses, and payments.</span>
+							</button>
+							<button class="admin-quick-card" type="button" data-admin-goto="reports">
+								<strong>Reports</strong>
+								<span>Download Excel, Word, PDF summaries or upload archives.</span>
+							</button>
+							<button class="admin-quick-card" type="button" data-admin-goto="inventory">
+								<strong>Inventory</strong>
+								<span>Track salon product stock and low-stock reminders.</span>
+							</button>
+							<button class="admin-quick-card" type="button" data-admin-goto="rfid">
+								<strong>RFID settings</strong>
+								<span>Register client RFID cards, points, and live scans.</span>
+							</button>
+						</div>
 					</div>
-					<section class="admin-card admin-overview-container" aria-labelledby="admin-overview-title">
-						<div class="admin-toolbar">
-							<strong id="admin-overview-title">Salon overview</strong>
-						</div>
-						<div class="admin-grid" id="admin-metrics"></div>
-					</section>
-					<section class="admin-card" aria-labelledby="admin-reports-title">
-						<div class="admin-card-heading"><div><h3 id="admin-reports-title">Reports</h3><p>Download a current bookings, income, and inventory report, or upload a report file.</p></div></div>
-						<div class="admin-report-content">
-							<div class="admin-report-actions" aria-label="Download reports">
-								<button class="admin-secondary-button" id="admin-report-excel" type="button" disabled>Excel (.xlsx)</button>
-								<button class="admin-secondary-button" id="admin-report-word" type="button" disabled>Word</button>
-								<button class="admin-secondary-button" id="admin-report-pdf" type="button" disabled>PDF</button>
+
+					<div class="admin-panel" data-admin-panel="bookings" hidden>
+						<section class="admin-card" aria-labelledby="admin-bookings-title">
+							<div class="admin-card-heading"><div><h3 id="admin-bookings-title">Recent bookings</h3><p>Updates automatically in real time and auto-saves changes. Income counts bookings marked paid.</p></div></div>
+							<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Client</th><th>Service / stylist</th><th>Appointment</th><th>Price</th><th>Status</th><th>Payment</th><th>Auto-save</th></tr></thead><tbody id="admin-bookings"></tbody></table></div>
+						</section>
+					</div>
+
+					<div class="admin-panel" data-admin-panel="reports" hidden>
+						<section class="admin-card" aria-labelledby="admin-reports-title">
+							<div class="admin-card-heading"><div><h3 id="admin-reports-title">Reports</h3><p>Download a current bookings, income, and inventory report, or upload a report file.</p></div></div>
+							<div class="admin-report-content">
+								<div class="admin-report-actions" aria-label="Download reports">
+									<button class="admin-secondary-button" id="admin-report-excel" type="button" disabled>Excel (.xlsx)</button>
+									<button class="admin-secondary-button" id="admin-report-word" type="button" disabled>Word</button>
+									<button class="admin-secondary-button" id="admin-report-pdf" type="button" disabled>PDF</button>
+								</div>
+								<p class="admin-template-note">Excel downloads as .xlsx and Word as .docx. PDF opens the print dialog; choose “Save as PDF.” To import rows, fill in the CSV template and upload it. Word, PDF, and .xls/.xlsx uploads are kept in the archive only.</p>
+								<form class="admin-report-upload" id="admin-report-upload-form">
+									<div>
+										<label class="field-label" for="admin-report-file">Upload a report (Word, PDF, or Excel)</label>
+										<input id="admin-report-file" name="report" type="file" accept=".doc,.docx,.pdf,.xls,.xlsx,.csv" required />
+									</div>
+									<button class="admin-secondary-button" id="admin-report-upload-button" type="submit">Upload report</button>
+								</form>
+								<p class="admin-report-message" id="admin-report-message" role="status" aria-live="polite"></p>
+								<div class="admin-report-preview" id="admin-report-preview" hidden>
+									<p id="admin-report-preview-message"></p>
+									<button class="admin-secondary-button" id="admin-report-import" type="button" hidden>Import CSV rows</button>
+								</div>
+								<div class="admin-table-wrap">
+									<table class="admin-table">
+										<thead><tr><th>Uploaded report</th><th>Type</th><th>Uploaded</th><th>Import status</th><th>Download</th></tr></thead>
+										<tbody id="admin-reports"></tbody>
+									</table>
+								</div>
 							</div>
-							<p class="admin-template-note">Excel downloads as .xlsx and Word as .docx. PDF opens the print dialog; choose “Save as PDF.” To import rows, fill in the CSV template and upload it. Word, PDF, and .xls/.xlsx uploads are kept in the archive only.</p>
-							<form class="admin-report-upload" id="admin-report-upload-form">
+						</section>
+					</div>
+
+					<div class="admin-panel" data-admin-panel="rfid" hidden>
+						<section class="admin-card" id="admin-rfid-section" aria-labelledby="admin-rfid-title">
+							<div class="admin-card-heading">
 								<div>
-									<label class="field-label" for="admin-report-file">Upload a report (Word, PDF, or Excel)</label>
-									<input id="admin-report-file" name="report" type="file" accept=".doc,.docx,.pdf,.xls,.xlsx,.csv" required />
+									<h3 id="admin-rfid-title">RFID reader &amp; client cards</h3>
+									<p>Register client RFID cards and monitor live scans from your ESP32 MFRC522 reader.</p>
 								</div>
-								<button class="admin-secondary-button" id="admin-report-upload-button" type="submit">Upload report</button>
-							</form>
-							<p class="admin-report-message" id="admin-report-message" role="status" aria-live="polite"></p>
-							<div class="admin-report-preview" id="admin-report-preview" hidden>
-								<p id="admin-report-preview-message"></p>
-								<button class="admin-secondary-button" id="admin-report-import" type="button" hidden>Import CSV rows</button>
+								<span class="rfid-status-pill" id="admin-rfid-status"><span class="rfid-status-dot" aria-hidden="true"></span><span>Checking…</span></span>
 							</div>
-							<div class="admin-table-wrap">
-								<table class="admin-table">
-									<thead><tr><th>Uploaded report</th><th>Type</th><th>Uploaded</th><th>Import status</th><th>Download</th></tr></thead>
-									<tbody id="admin-reports"></tbody>
-								</table>
-							</div>
-						</div>
-					</section>
-					<section class="admin-card" aria-labelledby="admin-bookings-title">
-						<div class="admin-card-heading"><div><h3 id="admin-bookings-title">Recent bookings</h3><p>Updates automatically in real time and auto-saves changes. Income counts bookings marked paid.</p></div></div>
-						<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Client</th><th>Service / stylist</th><th>Appointment</th><th>Price</th><th>Status</th><th>Payment</th><th>Auto-save</th></tr></thead><tbody id="admin-bookings"></tbody></table></div>
-					</section>
-					<section class="admin-card" id="admin-rfid-section" aria-labelledby="admin-rfid-title">
-						<div class="admin-card-heading">
-							<div>
-								<h3 id="admin-rfid-title">RFID reader &amp; client cards</h3>
-								<p>Register client RFID cards and monitor live scans from your ESP32 MFRC522 reader.</p>
-							</div>
-							<span class="rfid-status-pill" id="admin-rfid-status"><span class="rfid-status-dot" aria-hidden="true"></span><span>Checking…</span></span>
-						</div>
-						<div class="admin-rfid-content">
-							<div class="admin-rfid-banner">
-								<div id="admin-rfid-latest">No RFID card scans recorded yet.</div>
-								<div class="rfid-live-actions">
-									<button class="admin-secondary-button" id="admin-rfid-use-latest" type="button" hidden>Use latest UID</button>
-									<button class="admin-secondary-button" id="admin-rfid-refresh" type="button">Refresh scans</button>
+							<div class="admin-rfid-content">
+								<div class="admin-rfid-banner">
+									<div id="admin-rfid-latest">No RFID card scans recorded yet.</div>
+									<div class="rfid-live-actions">
+										<button class="admin-secondary-button" id="admin-rfid-use-latest" type="button" hidden>Use latest UID</button>
+										<button class="admin-secondary-button" id="admin-rfid-refresh" type="button">Refresh scans</button>
+									</div>
+								</div>
+								<form class="admin-rfid-form" id="admin-rfid-register-form">
+									<div>
+										<label class="field-label" for="admin-rfid-client-name">Client name</label>
+										<input id="admin-rfid-client-name" name="name" type="text" maxlength="120" placeholder="e.g. Maria Santos" required />
+									</div>
+									<div>
+										<label class="field-label" for="admin-rfid-card-uid">RFID card UID (hex)</label>
+										<input id="admin-rfid-card-uid" name="rfid_uid" type="text" maxlength="32" placeholder="Tap card or enter e.g. 04A1B2C3" required />
+									</div>
+									<div>
+										<label class="field-label" for="admin-rfid-points">Starting points</label>
+										<input id="admin-rfid-points" name="loyalty_points" type="number" min="0" max="1000000" step="1" value="0" />
+									</div>
+									<button class="admin-secondary-button" id="admin-rfid-register-button" type="submit">Register card</button>
+								</form>
+								<p class="admin-report-message" id="admin-rfid-message" role="status" aria-live="polite"></p>
+								<h4 class="admin-rfid-subheading">Registered RFID clients</h4>
+								<div class="admin-table-wrap">
+									<table class="admin-table">
+										<thead><tr><th>Client</th><th>Card UID</th><th>Loyalty points</th><th>Status</th><th>Added</th><th>Actions</th></tr></thead>
+										<tbody id="admin-rfid-clients"></tbody>
+									</table>
+								</div>
+								<h4 class="admin-rfid-subheading">Recent RFID scans</h4>
+								<div class="admin-table-wrap">
+									<table class="admin-table">
+										<thead><tr><th>Card UID</th><th>Client</th><th>Result</th><th>Scanned</th><th>Quick action</th></tr></thead>
+										<tbody id="admin-rfid-scans"></tbody>
+									</table>
 								</div>
 							</div>
-							<form class="admin-rfid-form" id="admin-rfid-register-form">
-								<div>
-									<label class="field-label" for="admin-rfid-client-name">Client name</label>
-									<input id="admin-rfid-client-name" name="name" type="text" maxlength="120" placeholder="e.g. Maria Santos" required />
-								</div>
-								<div>
-									<label class="field-label" for="admin-rfid-card-uid">RFID card UID (hex)</label>
-									<input id="admin-rfid-card-uid" name="rfid_uid" type="text" maxlength="32" placeholder="Tap card or enter e.g. 04A1B2C3" required />
-								</div>
-								<div>
-									<label class="field-label" for="admin-rfid-points">Starting points</label>
-									<input id="admin-rfid-points" name="loyalty_points" type="number" min="0" max="1000000" step="1" value="0" />
-								</div>
-								<button class="admin-secondary-button" id="admin-rfid-register-button" type="submit">Register card</button>
-							</form>
-							<p class="admin-report-message" id="admin-rfid-message" role="status" aria-live="polite"></p>
-							<h4 class="admin-rfid-subheading">Registered RFID clients</h4>
-							<div class="admin-table-wrap">
-								<table class="admin-table">
-									<thead><tr><th>Client</th><th>Card UID</th><th>Loyalty points</th><th>Status</th><th>Added</th><th>Actions</th></tr></thead>
-									<tbody id="admin-rfid-clients"></tbody>
-								</table>
+						</section>
+					</div>
+
+					<div class="admin-panel" data-admin-panel="inventory" hidden>
+						<section class="admin-card" aria-labelledby="admin-products-title">
+							<div class="admin-card-heading"><div><h3 id="admin-products-title">Product inventory</h3><p>Low-stock reminders appear at or below each product's threshold.</p></div></div>
+							<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>In stock</th><th>Threshold</th><th>Reminder</th><th>Update</th></tr></thead><tbody id="admin-products"></tbody></table></div>
+						</section>
+					</div>
+
+					<div class="admin-panel" data-admin-panel="password" hidden>
+						<form id="admin-password-form" class="admin-card admin-login-card">
+							<div class="admin-password-header">
+								<h3 style="margin:0;font-family:'Playfair Display',Georgia,serif;font-weight:500">Change admin password</h3>
+								<button class="home-change-btn" type="button" data-admin-goto="overview">Back to overview</button>
 							</div>
-							<h4 class="admin-rfid-subheading">Recent RFID scans</h4>
-							<div class="admin-table-wrap">
-								<table class="admin-table">
-									<thead><tr><th>Card UID</th><th>Client</th><th>Result</th><th>Scanned</th><th>Quick action</th></tr></thead>
-									<tbody id="admin-rfid-scans"></tbody>
-								</table>
-							</div>
-						</div>
-					</section>
-					<section class="admin-card" aria-labelledby="admin-products-title">
-						<div class="admin-card-heading"><div><h3 id="admin-products-title">Product inventory</h3><p>Low-stock reminders appear at or below each product's threshold.</p></div></div>
-						<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>In stock</th><th>Threshold</th><th>Reminder</th><th>Update</th></tr></thead><tbody id="admin-products"></tbody></table></div>
-					</section>
-					<form id="admin-password-form" class="admin-card admin-login-card admin-hidden">
-						<h3 style="margin-top:0;font-family:'Playfair Display',Georgia,serif;font-weight:500">Change admin password</h3>
-						<label class="field-label" for="admin-current-password">Current password</label><input id="admin-current-password" name="currentPassword" type="password" autocomplete="current-password" required />
-						<label class="field-label" for="admin-new-password">New password (at least 8 characters)</label><input id="admin-new-password" name="newPassword" type="password" autocomplete="new-password" minlength="8" required />
-						<button class="pill-button" type="submit">Update password</button>
-						<p class="admin-form-message" id="admin-password-message" role="status" aria-live="polite"></p>
-					</form>
+							<label class="field-label" for="admin-current-password">Current password</label><input id="admin-current-password" name="currentPassword" type="password" autocomplete="current-password" required />
+							<label class="field-label" for="admin-new-password">New password (at least 8 characters)</label><input id="admin-new-password" name="newPassword" type="password" autocomplete="new-password" minlength="8" required />
+							<button class="pill-button" type="submit">Update password</button>
+							<p class="admin-form-message" id="admin-password-message" role="status" aria-live="polite"></p>
+						</form>
+					</div>
 				</div>
 			</div>
 		</section>
@@ -2340,6 +2498,6 @@
 			menuToggle.textContent = isOpen ? '×' : '☰';
 		});
 	</script>
-	<script src="api/admin-dashboard.js?v=10"></script>
+	<script src="api/admin-dashboard.js?v=11"></script>
 </body>
 </html>
