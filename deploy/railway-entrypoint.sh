@@ -10,6 +10,7 @@ initialize_database() {
   export MYSQLPORT="${MYSQLPORT:-3306}"
   export MYSQLDATABASE="${MYSQLDATABASE:-jen_salon}"
   export MYSQLUSER="${MYSQLUSER:-root}"
+  echo "Initializing MySQL at ${MYSQLHOST}:${MYSQLPORT}/${MYSQLDATABASE} as ${MYSQLUSER}"
 
   i=0
   until mysqladmin ping -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" --silent; do
