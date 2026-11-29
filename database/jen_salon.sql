@@ -1,7 +1,4 @@
-CREATE DATABASE IF NOT EXISTS jen_salon
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
+CREATE DATABASE IF NOT EXISTS jen_salon CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE jen_salon;
 
 CREATE TABLE IF NOT EXISTS admins (
