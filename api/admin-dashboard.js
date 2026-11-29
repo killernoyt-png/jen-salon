@@ -21,6 +21,7 @@
 	let latestScannedUid = '';
 	let rfidPollTimer = null;
 	let rfidPollInFlight = false;
+	let rfidEditInProgress = false;
 	let bookingsPollTimer = null;
 	let lastBookingsSignature = '';
 	const savingBookings = new Set();
@@ -995,6 +996,17 @@
 		const clientsBody = document.querySelector('#admin-rfid-clients');
 		const scansBody = document.querySelector('#admin-rfid-scans');
 		if (!statusPill || !clientsBody || !scansBody) return;
+		if (!clientsBody.dataset.editTracking) {
+			clientsBody.dataset.editTracking = '1';
+			clientsBody.addEventListener('focusin', () => {
+				rfidEditInProgress = true;
+			});
+			clientsBody.addEventListener('focusout', () => {
+				setTimeout(() => {
+					rfidEditInProgress = clientsBody.contains(document.activeElement);
+				}, 0);
+			});
+		}
 
 		statusPill.classList.toggle('ready', Boolean(rfidData.configured));
 		statusPill.innerHTML = `<span class="rfid-status-dot" aria-hidden="true"></span><span>${rfidData.configured ? 'ESP32 RFID API ready' : 'API key not configured'}</span>`;
@@ -1014,6 +1026,7 @@
 			latestEl.textContent = 'No RFID card scans recorded yet. Tap a card on the ESP32 reader.';
 			useLatestButton.hidden = true;
 		}
+		if (rfidEditInProgress) return;
 
 		if (!rfidData.clients.length) {
 			clientsBody.innerHTML = '<tr><td class="admin-empty" colspan="6">No RFID cards registered yet. Tap a card or enter a UID above.</td></tr>';
@@ -1044,6 +1057,7 @@
 
 			clientsBody.querySelectorAll('.rfid-name-save').forEach((button) => {
 				button.addEventListener('click', async () => {
+					rfidEditInProgress = false;
 					const row = button.closest('tr');
 					const message = document.querySelector('#admin-rfid-message');
 					const nameVal = row.querySelector('.rfid-client-name-input').value.trim();
@@ -1068,6 +1082,7 @@
 
 			clientsBody.querySelectorAll('.rfid-points-save').forEach((button) => {
 				button.addEventListener('click', async () => {
+					rfidEditInProgress = false;
 					const row = button.closest('tr');
 					const message = document.querySelector('#admin-rfid-message');
 					const pointsVal = Number(row.querySelector('.rfid-client-points').value);
@@ -1092,6 +1107,7 @@
 
 			clientsBody.querySelectorAll('.rfid-points-redeem').forEach((button) => {
 				button.addEventListener('click', async () => {
+					rfidEditInProgress = false;
 					const currentPts = Number(button.dataset.points || 0);
 					if (currentPts < 250 || !window.confirm('Redeem 250 loyalty points for 10% off?')) return;
 					const row = button.closest('tr');
@@ -1117,6 +1133,7 @@
 
 			clientsBody.querySelectorAll('.rfid-client-toggle').forEach((button) => {
 				button.addEventListener('click', async () => {
+					rfidEditInProgress = false;
 					const row = button.closest('tr');
 					const message = document.querySelector('#admin-rfid-message');
 					button.disabled = true;
@@ -1140,6 +1157,7 @@
 
 			clientsBody.querySelectorAll('.rfid-client-delete').forEach((button) => {
 				button.addEventListener('click', async () => {
+					rfidEditInProgress = false;
 					if (!window.confirm('Remove this registered RFID client card?')) return;
 					const row = button.closest('tr');
 					const message = document.querySelector('#admin-rfid-message');
