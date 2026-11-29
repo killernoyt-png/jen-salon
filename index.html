@@ -2,9 +2,16 @@
 <html lang="en">
 <head>
 	<meta charset="UTF-8" />
-	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-	<meta name="theme-color" content="#f4f0eb" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+	<meta name="theme-color" content="#643543" />
+	<meta name="mobile-web-app-capable" content="yes" />
+	<meta name="apple-mobile-web-app-capable" content="yes" />
+	<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+	<meta name="apple-mobile-web-app-title" content="Jen's Salon" />
 	<title>Jen's Salon | Client Portal</title>
+	<link rel="manifest" href="manifest.webmanifest" />
+	<link rel="icon" type="image/svg+xml" href="icon.svg" />
+	<link rel="apple-touch-icon" href="icon.svg" />
 	<link rel="preconnect" href="https://fonts.googleapis.com" />
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&family=Parisienne&display=swap" rel="stylesheet" />
@@ -25,7 +32,7 @@
 			--shadow-lg: 0 24px 54px rgba(56, 31, 39, .22), 0 6px 16px rgba(56, 31, 39, .11);
 		}
 		* { box-sizing: border-box; }
-		html { scroll-behavior: smooth; }
+		html { scroll-behavior: smooth; overflow-x: clip; }
 		@keyframes pageViewEnter {
 			from {
 				opacity: 0;
@@ -62,8 +69,11 @@
 			display: flex;
 			flex-direction: column;
 			min-height: 100vh;
+			min-height: 100dvh;
 			margin: 0;
 			min-width: 320px;
+			overflow-x: clip;
+			-webkit-tap-highlight-color: transparent;
 			color: var(--ink);
 			background: linear-gradient(180deg, #f4ece5 0%, #e9dfd7 100%);
 			font-family: 'DM Sans', sans-serif;
@@ -73,11 +83,13 @@
 		}
 		main { flex: 1 0 auto; }
 		button, a { font: inherit; }
+		button, a, input, select, label { touch-action: manipulation; }
 		button { cursor: pointer; }
 		a { color: inherit; text-decoration: none; }
 		.site-header {
-			position: relative;
-			z-index: 5;
+			position: sticky;
+			top: 0;
+			z-index: 25;
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
@@ -86,7 +98,8 @@
 			height: 90px;
 			padding: 0 3.6%;
 			margin: 0 auto;
-			background: linear-gradient(180deg, rgba(255, 252, 249, .86) 0%, rgba(244, 236, 229, .78) 100%);
+			background: linear-gradient(180deg, rgba(255, 252, 249, .95) 0%, rgba(244, 236, 229, .92) 100%);
+			backdrop-filter: blur(10px);
 			border-bottom: 1px solid rgba(95, 52, 65, .1);
 			box-shadow: 0 4px 18px rgba(56, 31, 39, .05);
 		}
@@ -1131,34 +1144,129 @@
 			.admin-quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 		}
 		@media (max-width: 680px) {
-			.site-header { height: 72px; padding: 0 18px; }
+			.site-header { height: 64px; padding: 0 14px; }
 			.brand { min-width: 0; }
-			.brand-name { font-size: 21px; letter-spacing: 1px; }
+			.brand-name { font-size: 20px; letter-spacing: .8px; }
 			.main-nav { display: none; }
 			.quick-menu {
-				top: 68px;
-				right: 16px;
-				left: 16px;
+				top: 64px;
+				right: 12px;
+				left: 12px;
 				width: auto;
 			}
-			.header-actions { gap: 9px; }
+			.header-actions { gap: 8px; }
 			.header-actions > .pill-button { min-height: 40px; padding: 0 12px; font-size: 10px; }
 			.menu-toggle { width: 40px; height: 40px; }
-			.page-section { padding: 48px 18px; }
-			.about-layout, .booking-layout { grid-template-columns: 1fr; gap: 24px; }
+			.page-section { padding: 34px 16px; }
+			.section-title { font-size: clamp(27px, 7vw, 34px); }
+			.about-layout, .booking-layout { grid-template-columns: 1fr; gap: 22px; }
 			.about-details { grid-template-columns: 1fr; }
-			.loyalty-section { padding-top: 28px; padding-bottom: 34px; }
-			.loyalty-promo { grid-template-columns: 1fr; gap: 20px; padding: 26px 23px; }
+			.loyalty-section { padding-top: 24px; padding-bottom: 30px; }
+			.loyalty-promo { grid-template-columns: 1fr; gap: 18px; padding: 22px 18px; }
 			.loyalty-promo .pill-button { justify-self: start; }
 			.service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-			.flow-stepper { grid-template-columns: 1fr; }
+			.flow-stepper { grid-template-columns: 1fr; margin: 20px 0 18px; gap: 9px; }
+			.flow-step { padding: 12px 14px; }
+			.home-step-context { padding: 12px 14px; gap: 10px; }
+			.home-summary-card { padding: 18px; }
 			.home-stylist-grid { grid-template-columns: 1fr; }
 			.payment-method-grid { grid-template-columns: 1fr; }
 			.section-heading-row { align-items: flex-start; flex-direction: column; gap: 10px; }
-			.booking-section { padding: 52px 16px; }
+			.booking-section { padding: 34px 14px; }
 			.booking-lead { position: static; }
-			.booking-card { gap: 16px; padding: 19px; }
+			.booking-card { gap: 16px; padding: 18px 16px; }
+			.booking-title-row { flex-wrap: wrap; }
+			.booking-details { grid-template-columns: 1fr; }
+			.time-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+			.time-choice label { text-align: center; padding: 11px 6px; font-size: 12.5px; }
+			.date-calendar { width: 100%; padding: 14px 10px; }
+			.date-day { height: 40px; font-size: 13px; }
+			.date-calendar-header button { width: 38px; height: 38px; }
+			.service-select, .stylist-select, .client-name, .account-form input, .admin-login-card input,
+			.admin-product-form input, .admin-rfid-form input, .admin-gallery-form input[type="text"],
+			.admin-gallery-form input[type="url"], .admin-table input, .admin-table select {
+				font-size: 16px;
+			}
+			.account-card { padding: 20px 18px; }
+			.gallery-lightbox { padding: 12px; }
+			.gallery-lightbox-close { width: 42px; height: 42px; }
 			.admin-toolbar { align-items: flex-start; }
+			.admin-nav-bar { padding: 10px; gap: 8px; }
+			.admin-tabs {
+				width: 100%;
+				flex-wrap: nowrap;
+				overflow-x: auto;
+				-webkit-overflow-scrolling: touch;
+				scrollbar-width: none;
+				padding-bottom: 2px;
+			}
+			.admin-tabs::-webkit-scrollbar { display: none; }
+			.admin-tab { flex: 0 0 auto; white-space: nowrap; min-height: 40px; padding: 0 14px; }
+			.admin-nav-actions {
+				width: 100%;
+				justify-content: space-between;
+				padding-top: 8px;
+				border-top: 1px solid rgba(95, 52, 65, .1);
+			}
+			.admin-table-wrap { -webkit-overflow-scrolling: touch; }
+			.admin-client-reset-group { flex-wrap: wrap; }
+			.admin-client-reset-group input { width: 100%; min-width: 160px; }
+			.site-footer { padding: 18px 16px calc(82px + env(safe-area-inset-bottom)); }
+			.toast {
+				right: 14px;
+				left: 14px;
+				max-width: none;
+				bottom: calc(78px + env(safe-area-inset-bottom));
+			}
+			.mobile-bottom-nav {
+				position: fixed;
+				left: 0;
+				right: 0;
+				bottom: 0;
+				z-index: 30;
+				display: grid;
+				grid-template-columns: repeat(5, minmax(0, 1fr));
+				gap: 2px;
+				padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+				background: rgba(255, 253, 250, .96);
+				backdrop-filter: blur(12px);
+				border-top: 1px solid rgba(95, 52, 65, .14);
+				box-shadow: 0 -6px 24px rgba(56, 31, 39, .1);
+			}
+		}
+		.mobile-bottom-nav { display: none; }
+		.mobile-bottom-nav[hidden] { display: none !important; }
+		.mobile-bottom-nav a {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 3px;
+			min-height: 48px;
+			padding: 4px 2px;
+			border-radius: 12px;
+			color: var(--muted);
+			font-size: 10.5px;
+			font-weight: 600;
+			line-height: 1.1;
+			transition: color .15s ease, background .15s ease;
+		}
+		.mobile-bottom-nav svg {
+			width: 20px;
+			height: 20px;
+			stroke: currentColor;
+			fill: none;
+			stroke-width: 1.9;
+			stroke-linecap: round;
+			stroke-linejoin: round;
+		}
+		.mobile-bottom-nav a[aria-current="page"] {
+			color: var(--rose-deep);
+			background: var(--rose-soft);
+			font-weight: 700;
+		}
+		@media (max-width: 520px) {
+			.service-grid, .home-service-grid, .stylist-grid, .admin-quick-grid { grid-template-columns: 1fr; }
 		}
 		@media (max-width: 380px) {
 			.header-actions > .pill-button { gap: 5px; padding: 0 9px; font-size: 9px; }
@@ -1860,6 +1968,29 @@
 		<span>Jen's Salon · General Siongco St., Corner Valdez St., Kalawag 2, Isulan, Sultan Kudarat</span>
 	</footer>
 
+	<nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Mobile navigation">
+		<a href="#home" aria-current="page">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+			<span>Home</span>
+		</a>
+		<a href="#services">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 5.3L20 10.5l-5.8 2.2L12 18l-2.2-5.3L4 10.5l5.8-2.2z"/></svg>
+			<span>Services</span>
+		</a>
+		<a href="#gallery">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 16l-5-4.5-4.5 4-2.5-2-5 4.5"/></svg>
+			<span>Gallery</span>
+		</a>
+		<a href="#booking">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3.2v3.6"/><path d="M16 3.2v3.6"/><path d="M3.5 9.8h17"/></svg>
+			<span>Book</span>
+		</a>
+		<a href="#account">
+			<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 20c1.4-3.7 4-5.4 7.2-5.4s5.8 1.7 7.2 5.4"/></svg>
+			<span>Account</span>
+		</a>
+	</nav>
+
 	<div class="toast" role="status" aria-live="polite"></div>
 
 	<script>
@@ -1967,10 +2098,12 @@
 			menuToggle.hidden = activePage === 'admin';
 			const headerAccountLink = document.querySelector('#header-account-link');
 			if (headerAccountLink) headerAccountLink.hidden = activePage === 'admin';
+			const mobileBottomNav = document.querySelector('#mobile-bottom-nav');
+			if (mobileBottomNav) mobileBottomNav.hidden = activePage === 'admin';
 			if (activePage === 'admin') {
 				closeMenu();
 			}
-			document.querySelectorAll('.main-nav a, .quick-menu a[href^="#"]').forEach((link) => {
+			document.querySelectorAll('.main-nav a, .quick-menu a[href^="#"], .mobile-bottom-nav a[href^="#"]').forEach((link) => {
 				if (link.getAttribute('href') === `#${requestedPage}`) {
 					link.setAttribute('aria-current', 'page');
 				} else {
@@ -2799,11 +2932,17 @@
 			}
 		});
 
-		document.querySelectorAll('.main-nav a, .quick-menu a[href^="#"]').forEach((link) => {
+		document.querySelectorAll('.main-nav a, .quick-menu a[href^="#"], .mobile-bottom-nav a[href^="#"]').forEach((link) => {
 			link.addEventListener('click', () => {
 				closeMenu();
 				if (link.getAttribute('href') === window.location.hash) showPage();
 			});
+		});
+
+		document.addEventListener('click', (event) => {
+			if (!quickMenu.hidden && !quickMenu.contains(event.target) && !menuToggle.contains(event.target)) {
+				closeMenu();
+			}
 		});
 
 		menuToggle.addEventListener('click', () => {

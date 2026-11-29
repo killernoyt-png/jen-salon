@@ -1,0 +1,18 @@
+{
+  "name": "Jen's Salon",
+  "short_name": "Jen's Salon",
+  "description": "Hair, makeup, waxing appointments & salon portal.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f0eb",
+  "theme_color": "#643543",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
