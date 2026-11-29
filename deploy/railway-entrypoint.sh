@@ -1,7 +1,12 @@
 #!/bin/sh
 set -eu
 
-if [ -n "${MYSQLHOST:-}" ] && [ -n "${MYSQLPASSWORD:-}" ]; then
+initialize_database() {
+  if [ -z "${MYSQLHOST:-}" ] || [ -z "${MYSQLPASSWORD:-}" ]; then
+    echo "Railway MySQL variables are not configured" >&2
+    return 0
+  fi
+
   export MYSQLPORT="${MYSQLPORT:-3306}"
   export MYSQLDATABASE="${MYSQLDATABASE:-jen_salon}"
   export MYSQLUSER="${MYSQLUSER:-root}"
@@ -10,8 +15,8 @@ if [ -n "${MYSQLHOST:-}" ] && [ -n "${MYSQLPASSWORD:-}" ]; then
   until mysqladmin ping -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" --silent; do
     i=$((i + 1))
     if [ "$i" -ge 30 ]; then
-      echo "MySQL did not become ready in time" >&2
-      exit 1
+      echo "MySQL did not become ready in time; the API will remain available while it retries on restart" >&2
+      return 0
     fi
     sleep 2
   done
@@ -20,6 +25,10 @@ if [ -n "${MYSQLHOST:-}" ] && [ -n "${MYSQLPASSWORD:-}" ]; then
       -e '/^[[:space:]]*USE[[:space:]]/d' \
       /var/www/html/database/jen_salon.sql \
     | mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" "$MYSQLDATABASE"
-fi
+}
 
-exec "$@"
+"$@" &
+apache_pid=$!
+initialize_database
+wait "$apache_pid"
+
