@@ -20,6 +20,7 @@
 	let pendingImportId = null;
 	let latestScannedUid = '';
 	let rfidPollTimer = null;
+	let rfidPollInFlight = false;
 	let bookingsPollTimer = null;
 	let lastBookingsSignature = '';
 	const savingBookings = new Set();
@@ -472,6 +473,7 @@
 		if (staticAdminMode) {
 			return staticApiRequest(route, options);
 		}
+		const allowStaticFallback = !apiCrossOrigin;
 		const requestOptions = {
 			...options,
 			cache: 'no-store',
@@ -489,16 +491,22 @@
 				break;
 			} catch (error) {
 				if (requestOptions.method && requestOptions.method !== 'GET' || attempt >= 2) {
-					staticAdminMode = true;
-					return staticApiRequest(route, options);
+					if (allowStaticFallback) {
+						staticAdminMode = true;
+						return staticApiRequest(route, options);
+					}
+					throw error;
 				}
 				await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
 			}
 		}
 		const contentType = response.headers.get('content-type') || '';
 		if (!contentType.includes('application/json')) {
-			staticAdminMode = true;
-			return staticApiRequest(route, options);
+			if (allowStaticFallback) {
+				staticAdminMode = true;
+				return staticApiRequest(route, options);
+			}
+			throw new Error('The salon API returned an invalid response.');
 		}
 		const data = await response.json();
 		if (response.status === 403 && data.must_change_password) {
@@ -539,7 +547,7 @@
 		rfidPollTimer = setInterval(() => {
 			if (isAdminPage() && !dashboardView.classList.contains('admin-hidden')) loadRfidPanel();
 			else clearInterval(rfidPollTimer);
-		}, 5000);
+		}, 1000);
 		clearInterval(bookingsPollTimer);
 		bookingsPollTimer = setInterval(() => {
 			if (isAdminPage() && !dashboardView.classList.contains('admin-hidden')) refreshBookingsLive();
@@ -1180,13 +1188,16 @@
 	}
 
 	async function loadRfidPanel() {
-		if (mustChangePassword) return;
+		if (mustChangePassword || rfidPollInFlight) return;
+		rfidPollInFlight = true;
 		try {
 			const rfidData = await request('admin/rfid');
 			renderRfidPanel(rfidData);
 		} catch (error) {
 			const message = document.querySelector('#admin-rfid-message');
 			if (message) message.textContent = `Could not refresh RFID data: ${error.message}`;
+		} finally {
+			rfidPollInFlight = false;
 		}
 	}
 
