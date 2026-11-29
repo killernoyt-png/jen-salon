@@ -12,6 +12,7 @@
 	<link rel="manifest" href="manifest.webmanifest" />
 	<link rel="icon" type="image/svg+xml" href="icon.svg" />
 	<link rel="apple-touch-icon" href="icon.svg" />
+	<script src="site-config.js?v=1"></script>
 	<link rel="preconnect" href="https://fonts.googleapis.com" />
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&family=Parisienne&display=swap" rel="stylesheet" />
@@ -1994,6 +1995,10 @@
 	<div class="toast" role="status" aria-live="polite"></div>
 
 	<script>
+		const SALON_API_BASE = ((window.SALON_CONFIG && window.SALON_CONFIG.apiBase) || 'api/index.php').replace(/\/+$/, '');
+		const SALON_API_CROSS_ORIGIN = /^https?:\/\//i.test(SALON_API_BASE);
+		const SALON_ASSET_BASE = SALON_API_CROSS_ORIGIN ? SALON_API_BASE.replace(/api\/index\.php$/i, '') : '';
+		const salonAssetUrl = (url) => (/^(https?:|data:)/i.test(String(url || '')) ? String(url) : `${SALON_ASSET_BASE}${url}`);
 		const toast = document.querySelector('.toast');
 		const menuToggle = document.querySelector('.menu-toggle');
 		const navigation = document.querySelector('.main-nav');
@@ -2049,12 +2054,13 @@
 			const requestOptions = {
 				...options,
 				cache: 'no-store',
+				credentials: SALON_API_CROSS_ORIGIN ? 'include' : 'same-origin',
 				headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
 			};
 			let response;
 			for (let attempt = 0; ; attempt += 1) {
 				try {
-					response = await fetch(`api/index.php?route=${encodeURIComponent(route)}`, requestOptions);
+					response = await fetch(`${SALON_API_BASE}?route=${encodeURIComponent(route)}`, requestOptions);
 					break;
 				} catch (error) {
 					if (requestOptions.method && requestOptions.method !== 'GET' || attempt >= 2) throw error;
@@ -2998,7 +3004,7 @@
 			const label = document.querySelector('#gallery-lightbox-label');
 			const title = document.querySelector('#gallery-lightbox-title');
 			const caption = document.querySelector('#gallery-lightbox-caption');
-			img.src = item.image_url;
+			img.src = salonAssetUrl(item.image_url);
 			img.alt = item.title || 'Salon gallery photo';
 			label.textContent = item.client_label || '';
 			label.hidden = !item.client_label;
@@ -3023,7 +3029,7 @@
 			}
 			grid.innerHTML = galleryItemsCache.map((item) => `
 				<button class="gallery-card" type="button" data-gallery-id="${Number(item.id)}">
-					<img class="gallery-card-media" src="${escapeGalleryHtml(item.image_url)}" alt="${escapeGalleryHtml(item.title)}" loading="lazy" />
+					<img class="gallery-card-media" src="${escapeGalleryHtml(salonAssetUrl(item.image_url))}" alt="${escapeGalleryHtml(item.title)}" loading="lazy" />
 					<div class="gallery-card-body">
 						${item.client_label ? `<span class="gallery-label-pill">${escapeGalleryHtml(item.client_label)}</span>` : ''}
 						<h3>${escapeHtmlOrText(item.title)}</h3>
@@ -3259,6 +3265,6 @@
 		loadGallery();
 		loadClientSession();
 	</script>
-	<script src="api/admin-dashboard.js?v=16"></script>
+	<script src="api/admin-dashboard.js?v=17"></script>
 </body>
 </html>

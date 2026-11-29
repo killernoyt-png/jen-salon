@@ -1,7 +1,12 @@
 (() => {
 	'use strict';
 
-	const apiUrl = (route) => `api/index.php?route=${encodeURIComponent(route)}`;
+	const apiBase = ((window.SALON_CONFIG && window.SALON_CONFIG.apiBase) || 'api/index.php').replace(/\/+$/, '');
+	const apiCrossOrigin = /^https?:\/\//i.test(apiBase);
+	const assetBase = apiCrossOrigin ? apiBase.replace(/api\/index\.php$/i, '') : '';
+	const apiUrl = (route) => `${apiBase}?route=${encodeURIComponent(route)}`;
+	const assetUrl = (url) => (/^(https?:|data:)/i.test(String(url || '')) ? String(url) : `${assetBase}${url}`);
+	let mustChangePassword = false;
 	const loginView = document.querySelector('#admin-login-view');
 	const dashboardView = document.querySelector('#admin-dashboard-view');
 	const loginForm = document.querySelector('#admin-login-form');
@@ -29,7 +34,8 @@
 	let activeAdminTab = 'overview';
 
 	function setAdminTab(tabName) {
-		const nextTab = ADMIN_TABS.includes(tabName) ? tabName : 'overview';
+		const requestedTab = ADMIN_TABS.includes(tabName) ? tabName : 'overview';
+		const nextTab = mustChangePassword ? 'password' : requestedTab;
 		activeAdminTab = nextTab;
 		window.sessionStorage.setItem(ADMIN_TAB_KEY, nextTab);
 		document.querySelectorAll('.admin-tab[data-admin-tab]').forEach((tab) => {
@@ -469,6 +475,7 @@
 		const requestOptions = {
 			...options,
 			cache: 'no-store',
+			credentials: apiCrossOrigin ? 'include' : 'same-origin',
 			headers: {
 				...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
 				...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
@@ -494,6 +501,10 @@
 			return staticApiRequest(route, options);
 		}
 		const data = await response.json();
+		if (response.status === 403 && data.must_change_password) {
+			mustChangePassword = true;
+			setAdminTab('password');
+		}
 		if (!response.ok) throw new Error(data.error || 'The salon API request failed.');
 		return data;
 	}
@@ -542,6 +553,7 @@
 		try {
 			const session = await request('admin/session');
 			csrfToken = session.csrf_token;
+			mustChangePassword = Boolean(session.must_change_password);
 			if (session.authenticated) showDashboard();
 			else showLogin();
 		} catch (error) {
@@ -611,7 +623,7 @@
 	}
 
 	async function refreshBookingsLive(force = false) {
-		if (!isAdminPage() || dashboardView.classList.contains('admin-hidden') || savingBookings.size > 0) return;
+		if (mustChangePassword || !isAdminPage() || dashboardView.classList.contains('admin-hidden') || savingBookings.size > 0) return;
 		try {
 			const [summary, bookingData] = await Promise.all([
 				request('admin/summary'),
@@ -950,7 +962,7 @@
 				<td>${escapeHtml(report.extension.toUpperCase())}</td>
 				<td>${uploadedLabel}</td>
 				<td>${status}</td>
-				<td><a class="admin-report-link" href="api/index.php?route=admin/reports/download&amp;id=${report.id}">Download</a></td>
+				<td><a class="admin-report-link" href="${escapeHtml(apiUrl('admin/reports/download'))}&amp;id=${report.id}">Download</a></td>
 			</tr>`;
 		}).join('');
 	}
@@ -1168,6 +1180,7 @@
 	}
 
 	async function loadRfidPanel() {
+		if (mustChangePassword) return;
 		try {
 			const rfidData = await request('admin/rfid');
 			renderRfidPanel(rfidData);
@@ -1188,7 +1201,7 @@
 		container.innerHTML = list.map((item) => {
 			const dateText = item.created_at ? new Date(item.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 			return `<article class="admin-gallery-item" data-gallery-id="${Number(item.id)}">
-				<img class="admin-gallery-thumb" src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.title)}" loading="lazy" />
+				<img class="admin-gallery-thumb" src="${escapeHtml(assetUrl(item.image_url))}" alt="${escapeHtml(item.title)}" loading="lazy" />
 				<div class="admin-gallery-meta">
 					${item.client_label ? `<span class="gallery-label-pill">${escapeHtml(item.client_label)}</span>` : ''}
 					<strong>${escapeHtml(item.title)}</strong>
@@ -1301,7 +1314,7 @@
 	}
 
 	async function loadDashboard() {
-		if (refreshing || !isAdminPage() || dashboardView.classList.contains('admin-hidden')) return;
+		if (refreshing || mustChangePassword || !isAdminPage() || dashboardView.classList.contains('admin-hidden')) return;
 		refreshing = true;
 		try {
 			const [summary, bookingData, productData, reportList, rfidData, galleryData, clientAccountData] = await Promise.all([
@@ -1342,9 +1355,14 @@
 				body: JSON.stringify({ username: formData.get('username'), password: formData.get('password') })
 			});
 			csrfToken = result.csrf_token;
+			mustChangePassword = Boolean(result.must_change_password);
 			loginForm.reset();
 			loginMessage.textContent = '';
 			showDashboard();
+			if (mustChangePassword) {
+				const passwordMessage = document.querySelector('#admin-password-message');
+				if (passwordMessage) passwordMessage.textContent = 'For security, choose a new admin password (at least 8 characters, not 1234) before using the dashboard online.';
+			}
 		} catch (error) {
 			loginMessage.textContent = error.message;
 		}
@@ -1534,6 +1552,11 @@
 			});
 			passwordForm.reset();
 			message.textContent = result.message;
+			if (mustChangePassword) {
+				mustChangePassword = false;
+				setAdminTab('overview');
+				loadDashboard();
+			}
 		} catch (error) {
 			message.textContent = error.message;
 		}

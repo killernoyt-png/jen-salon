@@ -1,4 +1,5 @@
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ESPmDNS.h>
 #include <SPI.h>
@@ -10,8 +11,31 @@
 #include "secrets.example.h"
 #endif
 
-String activeApiBaseUrl = String("http://") + SALON_PC_HOST + SALON_API_PATH;
+#define FIRMWARE_VERSION "2.1 online+LAN auto-discovery"
+
+const String lanApiBaseUrl = String("http://") + SALON_PC_HOST + SALON_API_PATH;
+const String onlineApiBaseUrl = String(ONLINE_API_BASE_URL);
 bool mdnsStarted = false;
+
+bool hasOnlineApi() {
+  return onlineApiBaseUrl.length() > 0 && !onlineApiBaseUrl.startsWith("https://YOUR_") && onlineApiBaseUrl.indexOf("YOUR_") < 0;
+}
+
+String activeApiBaseUrl = hasOnlineApi() ? onlineApiBaseUrl : lanApiBaseUrl;
+String lastProbeUrl;
+
+// Uses TLS for https:// URLs (online host) and plain HTTP for LAN URLs.
+bool beginHttp(HTTPClient &http, WiFiClient &plain, WiFiClientSecure &secure, const String &url) {
+  if (url.startsWith("https://")) {
+#ifdef SALON_API_ROOT_CA
+    secure.setCACert(SALON_API_ROOT_CA);
+#else
+    return false;
+#endif
+    return http.begin(secure, url);
+  }
+  return !hasOnlineApi() && http.begin(plain, url);
+}
 
 String apiHealthUrl(const String &baseUrl) {
   return baseUrl + "?route=health";
@@ -141,14 +165,17 @@ bool connectToWifi() {
 
 bool probeApiBase(const String &candidateBase, uint16_t timeoutMs) {
   WiFiClient client;
+  WiFiClientSecure secureClient;
   HTTPClient http;
   http.setTimeout(timeoutMs);
   http.setReuse(false);
 
+  lastProbeUrl = candidateBase;
+  http.setConnectTimeout(timeoutMs);
   const String healthUrl = apiHealthUrl(candidateBase);
-  if (!http.begin(client, healthUrl)) {
+  if (!beginHttp(http, client, secureClient, healthUrl)) {
     lastApiStatus = -1;
-    lastApiDetail = "Invalid API URL: " + candidateBase;
+    lastApiDetail = "Check API URL and SALON_API_ROOT_CA for HTTPS";
     return false;
   }
 
@@ -179,7 +206,13 @@ bool checkApiHealth() {
     return false;
   }
 
-  // 1. Try active API URL first
+  // 0. Online (internet) database/API first, so the public website and ESP32 share one database
+  if (hasOnlineApi()) {
+    apiHealthy = probeApiBase(onlineApiBaseUrl, 8000);
+    return apiHealthy;
+  }
+
+  // 1. Try active LAN API URL
   if (probeApiBase(activeApiBaseUrl, 4000)) {
     return true;
   }
@@ -229,13 +262,14 @@ bool checkApiHealth() {
 }
 
 void sendDeviceHeartbeat() {
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (!apiHealthy || WiFi.status() != WL_CONNECTED) return;
 
   WiFiClient client;
+  WiFiClientSecure secureClient;
   HTTPClient http;
-  http.setTimeout(5000);
+  http.setTimeout(8000);
   http.setReuse(false);
-  if (!http.begin(client, apiStatusUrl())) return;
+  if (!beginHttp(http, client, secureClient, apiStatusUrl())) return;
 
   char verHex[6];
   char txHex[6];
@@ -286,7 +320,7 @@ void printDiagnostics() {
   if (apiHealthy) {
     Serial.printf("[3] Backend API  : OK (HTTP 200 -> %s)\n", activeApiBaseUrl.c_str());
   } else {
-    Serial.printf("[3] Backend API  : PROBLEM (%s -> %s)\n", activeApiBaseUrl.c_str(), lastApiDetail.c_str());
+    Serial.printf("[3] Backend API  : PROBLEM (%s -> %s)\n", lastProbeUrl.c_str(), lastApiDetail.c_str());
   }
 
   // 4. Plain-English diagnosis of WHERE the problem is
@@ -297,7 +331,8 @@ void printDiagnostics() {
   } else if (!wifiOk) {
     Serial.println("[4] Problem      : WI-FI -> Check hotspot name/password (must be 2.4 GHz).");
   } else if (!apiHealthy) {
-    Serial.printf("[4] Problem      : SERVER/IP/FIREWALL -> Check Laragon Apache & MySQL, PC host (%s / %s), and Windows Firewall port 80.\n", SALON_PC_HOST, SALON_PC_MDNS);
+    Serial.printf("[4] Problem      : SERVER/IP/FIREWALL -> Online API %s | LAN host %s / %s. Check the website host is up, or Laragon Apache & MySQL and Windows Firewall port 80.\n",
+                  hasOnlineApi() ? "configured" : "not configured", SALON_PC_HOST, SALON_PC_MDNS);
   } else {
     Serial.println("[4] Problem      : NONE - System ready! Tap a 13.56 MHz RFID card.");
   }
@@ -311,21 +346,31 @@ void sendCardScan(const String &uid) {
     return;
   }
 
-  WiFiClient client;
-  HTTPClient http;
-  http.setTimeout(8000);
-  http.setReuse(false);
-  const String scanUrl = apiScanUrl();
-  if (!http.begin(client, scanUrl)) {
-    Serial.println("[SCAN PROBLEM] Invalid scan URL.");
-    return;
-  }
-
-  http.addHeader("Content-Type", "application/json");
-  http.addHeader("X-RFID-Key", RFID_API_KEY);
   const String body = "{\"card_uid\":\"" + uid + "\"}";
-  const int status = http.POST(body);
-  const String response = status > 0 ? http.getString() : http.errorToString(status);
+  int status = 0;
+  String response;
+
+  // Two attempts: if the server cannot be reached, re-discover the API host (online or LAN) and retry once.
+  for (int attempt = 0; attempt < 2; attempt++) {
+    WiFiClient client;
+    WiFiClientSecure secureClient;
+    HTTPClient http;
+    http.setTimeout(9000);
+    http.setReuse(false);
+    const String scanUrl = apiScanUrl();
+    if (!beginHttp(http, client, secureClient, scanUrl)) {
+      Serial.println("[SCAN PROBLEM] Invalid scan URL.");
+      return;
+    }
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("X-RFID-Key", RFID_API_KEY);
+    status = http.POST(body);
+    response = status > 0 ? http.getString() : http.errorToString(status);
+    http.end();
+    if (status > 0) break;
+    Serial.printf("[SCAN RETRY] %s unreachable (%s). Re-discovering API host...\n", scanUrl.c_str(), response.c_str());
+    if (!checkApiHealth()) break;
+  }
 
   if (status == 200) {
     if (response.indexOf("\"auto_registered\":true") >= 0) {
@@ -348,7 +393,6 @@ void sendCardScan(const String &uid) {
     beepError();
     Serial.printf("[SCAN PROBLEM] Card %s failed: HTTP %d (%s)\n", uid.c_str(), status, response.c_str());
   }
-  http.end();
 }
 
 void setup() {
@@ -356,7 +400,9 @@ void setup() {
   ledcAttach(BUZZER_PIN, 2700, 8);
   ledcWriteTone(BUZZER_PIN, 0);
   delay(300);
-  Serial.println("\n--- Jen's Salon RFID Reader ---");
+  Serial.printf("\n--- Jen's Salon RFID Reader | firmware %s ---\n", FIRMWARE_VERSION);
+  Serial.printf("Online API : %s\n", hasOnlineApi() ? onlineApiBaseUrl.c_str() : "(not configured)");
+  Serial.printf("LAN API    : %s\n", lanApiBaseUrl.c_str());
 
   initRfidReader();
   connectToWifi();
@@ -378,7 +424,7 @@ void loop() {
       readerTxControl = reader.PCD_ReadRegister(reader.TxControlReg);
       if (readerVersion == 0x00 || readerVersion == 0xFF) readerReady = false;
     }
-    if (WiFi.status() == WL_CONNECTED) {
+    if (connectToWifi()) {
       checkApiHealth();
       sendDeviceHeartbeat();
     } else {

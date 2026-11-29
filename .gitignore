@@ -12,3 +12,8 @@ uploads/gallery/*
 
 # Local ESP32 Wi-Fi / API credentials (keep secrets.example.h tracked)
 firmware/SalonRfidReader/secrets.h
+
+# Server-side credentials for the hosted site (never commit)
+api/config.local.php
+deploy-package/
+deploy-package.zip

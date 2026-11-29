@@ -3,15 +3,49 @@ declare(strict_types=1);
 
 $config = require __DIR__ . '/config.php';
 
+// --- Cross-origin access (GitHub Pages website -> this hosted API) -------------------------
+$requestOrigin = rtrim(strtolower((string) ($_SERVER['HTTP_ORIGIN'] ?? '')), '/');
+$allowedOrigins = array_map(
+    static fn ($origin): string => rtrim(strtolower((string) $origin), '/'),
+    (array) ($config['allowed_origins'] ?? [])
+);
+$crossOriginAllowed = $requestOrigin !== '' && in_array($requestOrigin, $allowedOrigins, true);
+$requestIsHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+
 ini_set('session.use_strict_mode', '1');
 session_set_cookie_params([
     'httponly' => true,
-    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
-    'samesite' => 'Lax',
+    'secure' => $requestIsHttps,
+    // Cross-site cookies (website on github.io, API on another domain) need SameSite=None over HTTPS.
+    'samesite' => ($crossOriginAllowed && $requestIsHttps) ? 'None' : 'Lax',
 ]);
 session_start();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
+header('Vary: Origin');
+if ($crossOriginAllowed) {
+    header('Access-Control-Allow-Origin: ' . $_SERVER['HTTP_ORIGIN']);
+    header('Access-Control-Allow-Credentials: true');
+    header('Access-Control-Allow-Headers: Content-Type, X-CSRF-Token');
+    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Max-Age: 600');
+}
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+
+function isLoopbackRequest(): bool
+{
+    return in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
+}
+
+// Online (non-localhost) admin sessions must replace the default 1234 password first.
+function adminNeedsPasswordChange(string $passwordHash): bool
+{
+    return !isLoopbackRequest() && password_verify('1234', $passwordHash);
+}
 
 function respond(int $status, array $body): never
 {
@@ -120,8 +154,16 @@ function requireMethod(string $expected): void
 
 function requireAdmin(): void
 {
+    global $route;
     if (empty($_SESSION['admin_id'])) {
         respond(401, ['error' => 'Please sign in as an administrator.']);
+    }
+    if (!empty($_SESSION['admin_must_change'])
+        && !in_array($route ?? '', ['admin/session', 'admin/logout', 'admin/password'], true)) {
+        respond(403, [
+            'error' => 'Change the default admin password before using the dashboard.',
+            'must_change_password' => true,
+        ]);
     }
 }
 
@@ -359,6 +401,7 @@ try {
         respond(200, [
             'authenticated' => !empty($_SESSION['admin_id']),
             'csrf_token' => $_SESSION['csrf_token'],
+            'must_change_password' => !empty($_SESSION['admin_must_change']),
         ]);
     }
 
@@ -379,8 +422,13 @@ try {
         }
         session_regenerate_id(true);
         $_SESSION['admin_id'] = (int) $admin['id'];
+        $_SESSION['admin_must_change'] = adminNeedsPasswordChange((string) $admin['password_hash']);
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-        respond(200, ['message' => 'Signed in.', 'csrf_token' => $_SESSION['csrf_token']]);
+        respond(200, [
+            'message' => 'Signed in.',
+            'csrf_token' => $_SESSION['csrf_token'],
+            'must_change_password' => !empty($_SESSION['admin_must_change']),
+        ]);
     }
 
     if ($route === 'admin/logout' && $method === 'POST') {
@@ -407,8 +455,12 @@ try {
         if (!$admin || !password_verify($currentPassword, $admin['password_hash'])) {
             respond(422, ['error' => 'Current password is incorrect.']);
         }
+        if ($newPassword === '1234' || $newPassword === $currentPassword) {
+            respond(422, ['error' => 'Choose a new password that is different from the current one and not 1234.']);
+        }
         $update = $pdo->prepare('UPDATE admins SET password_hash = ? WHERE id = ?');
         $update->execute([password_hash($newPassword, PASSWORD_DEFAULT), $_SESSION['admin_id']]);
+        unset($_SESSION['admin_must_change']);
         respond(200, ['message' => 'Password updated.']);
     }
 
