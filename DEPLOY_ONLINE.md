@@ -1,6 +1,6 @@
 # Put Jen's Salon online (website + PHP API + MySQL + ESP32)
 
-This repository is deployed with GitHub Pages for the static website and Railway for the PHP API and MySQL database. The current Railway API endpoint is `https://api-production-2fbbd902.up.railway.app/api/index.php`.
+This repository is deployed with GitHub Pages for the static website and Railway for the PHP API and MySQL database. The current Railway API endpoint is `https://api-online-production.up.railway.app/api/index.php`.
 
 GitHub Pages can only serve static files, so the PHP API and MySQL database need a PHP host.
 Pick any host that offers **PHP 8+, MySQL, and HTTPS** (a free tier is fine to start). Check that the
