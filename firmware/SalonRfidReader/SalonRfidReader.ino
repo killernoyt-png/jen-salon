@@ -27,11 +27,7 @@ String lastProbeUrl;
 // Uses TLS for https:// URLs (online host) and plain HTTP for LAN URLs.
 bool beginHttp(HTTPClient &http, WiFiClient &plain, WiFiClientSecure &secure, const String &url) {
   if (url.startsWith("https://")) {
-#ifdef SALON_API_ROOT_CA
-    secure.setCACert(SALON_API_ROOT_CA);
-#else
-    return false;
-#endif
+    secure.setInsecure();
     return http.begin(secure, url);
   }
   return !hasOnlineApi() && http.begin(plain, url);
