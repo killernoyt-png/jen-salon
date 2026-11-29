@@ -13,10 +13,10 @@ initialize_database() {
   echo "Initializing MySQL at ${MYSQLHOST}:${MYSQLPORT}/${MYSQLDATABASE} as ${MYSQLUSER}"
 
   i=0
-  until mysqladmin ping --protocol=TCP --ssl-mode=DISABLED --connect-timeout=2 -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" --silent; do
+  until mysqladmin ping --protocol=TCP --ssl=0 --connect-timeout=2 -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" --silent; do
     i=$((i + 1))
     if [ "$i" -eq 1 ]; then
-      mysqladmin ping --protocol=TCP --ssl-mode=DISABLED --connect-timeout=2 -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" 2>&1 | head -c 240 >&2 || true
+      mysqladmin ping --protocol=TCP --ssl=0 --connect-timeout=2 -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" 2>&1 | head -c 240 >&2 || true
       echo "MySQL readiness check failed; retrying" >&2
     fi
     if [ "$i" -ge 30 ]; then
@@ -29,7 +29,7 @@ initialize_database() {
   sed -e '/^[[:space:]]*CREATE DATABASE[[:space:]]/d' \
       -e '/^[[:space:]]*USE[[:space:]]/d' \
       /var/www/html/database/jen_salon.sql \
-    | mysql --ssl-mode=DISABLED -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" "$MYSQLDATABASE"
+    | mysql --ssl=0 -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" "$MYSQLDATABASE"
 }
 
 "$@" &
