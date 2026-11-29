@@ -2,11 +2,11 @@
 declare(strict_types=1);
 
 $config = [
-    'db_host' => getenv('SALON_DB_HOST') ?: '127.0.0.1',
-    'db_port' => getenv('SALON_DB_PORT') ?: '3306',
-    'db_name' => getenv('SALON_DB_NAME') ?: 'jen_salon',
-    'db_user' => getenv('SALON_DB_USER') ?: 'root',
-    'db_password' => getenv('SALON_DB_PASSWORD') ?: '',
+    'db_host' => getenv('SALON_DB_HOST') ?: (getenv('MYSQLHOST') ?: '127.0.0.1'),
+    'db_port' => getenv('SALON_DB_PORT') ?: (getenv('MYSQLPORT') ?: '3306'),
+    'db_name' => getenv('SALON_DB_NAME') ?: (getenv('MYSQLDATABASE') ?: 'jen_salon'),
+    'db_user' => getenv('SALON_DB_USER') ?: (getenv('MYSQLUSER') ?: 'root'),
+    'db_password' => getenv('SALON_DB_PASSWORD') ?: (getenv('MYSQLPASSWORD') ?: ''),
     'rfid_api_key' => getenv('SALON_RFID_API_KEY') ?: '',
     // Websites allowed to call this API from a browser (CORS). Add your hosted site URL in config.local.php.
     'allowed_origins' => ['https://killernoyt-png.github.io'],

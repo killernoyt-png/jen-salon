@@ -153,7 +153,7 @@ INSERT IGNORE INTO stylists (slug, name, role, sort_order) VALUES
   ('gideon', 'Gideon Cariño', 'Assistant hairdresser', 2),
   ('shane', 'Shane Cariño', 'Assistant hairdresser', 3);
 
-INSERT INTO services (slug, name, category, description, price, sort_order) VALUES
+INSERT IGNORE INTO services (slug, name, category, description, price, sort_order) VALUES
   ('kerabond', 'Rebond with Keratin (Kerabond)', 'Hair Services', 'Smoothing rebond treatment with keratin.', 2500, 1),
   ('rebond', 'Rebond', 'Hair Services', 'A smooth, straight finish tailored to your hair.', 1500, 2),
   ('keratin-brazilian', 'Keratin / Brazilian', 'Hair Services', 'Keratin or Brazilian smoothing treatment.', 1500, 3),
