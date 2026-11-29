@@ -16,6 +16,7 @@ initialize_database() {
   until mysqladmin ping --protocol=TCP --connect-timeout=2 -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" --silent; do
     i=$((i + 1))
     if [ "$i" -eq 1 ]; then
+      mysqladmin ping --protocol=TCP --connect-timeout=2 -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" 2>&1 | head -c 240 >&2 || true
       echo "MySQL readiness check failed; retrying" >&2
     fi
     if [ "$i" -ge 30 ]; then
