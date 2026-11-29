@@ -24,11 +24,9 @@
 	let staticAdminMode = false;
 	const STATIC_DB_KEY = 'jen_salon_static_db_v1';
 	const STATIC_AUTH_KEY = 'jen_salon_static_admin_auth';
-	const STATIC_MODE_NOTE = 'Static browser mode — bookings and changes are saved in this browser.';
 	const ADMIN_TAB_KEY = 'jen_salon_admin_tab';
 	const ADMIN_TABS = ['overview', 'bookings', 'reports', 'inventory', 'rfid', 'password'];
 	let activeAdminTab = 'overview';
-	const INVENTORY_STATIC_NOTE = 'Online mode — new products and stock updates are saved in this browser.';
 
 	function setAdminTab(tabName) {
 		const nextTab = ADMIN_TABS.includes(tabName) ? tabName : 'overview';
@@ -55,14 +53,6 @@
 		}
 	}
 
-	function defaultStaticProducts() {
-		return [
-			{ id: 1, name: 'Salon Shampoo', sku: 'DEMO-SHAMPOO', stock_quantity: 8, low_stock_threshold: 5, reminder: 'Restock salon shampoo before the next supply run.' },
-			{ id: 2, name: 'Hair Conditioner', sku: 'DEMO-CONDITIONER', stock_quantity: 3, low_stock_threshold: 5, reminder: 'Low stock: reorder conditioner.' },
-			{ id: 3, name: 'Hair Color Developer', sku: 'DEMO-DEVELOPER', stock_quantity: 2, low_stock_threshold: 4, reminder: 'Low stock: check developer stock before color appointments.' }
-		];
-	}
-
 	function loadStaticDb() {
 		let db = null;
 		try {
@@ -73,7 +63,13 @@
 		if (!db || typeof db !== 'object') db = {};
 		if (typeof db.adminPassword !== 'string' || !db.adminPassword) db.adminPassword = '1234';
 		if (!Array.isArray(db.bookings)) db.bookings = [];
-		if (!Array.isArray(db.products) || !db.products.length) db.products = defaultStaticProducts();
+		if (!Array.isArray(db.products)) db.products = [];
+		const demoSkus = new Set(['DEMO-SHAMPOO', 'DEMO-CONDITIONER', 'DEMO-DEVELOPER']);
+		const cleanedProducts = db.products.filter((item) => !demoSkus.has(String(item?.sku || '').toUpperCase()));
+		if (cleanedProducts.length !== db.products.length) {
+			db.products = cleanedProducts;
+			saveStaticDb(db);
+		}
 		if (!Array.isArray(db.clients)) db.clients = [];
 		if (!Array.isArray(db.scans)) db.scans = [];
 		if (!Array.isArray(db.reports)) db.reports = [];
@@ -471,7 +467,7 @@
 			lastBookingsSignature = '';
 			stateBadge.className = 'admin-tag recognized booking-save-state';
 			stateBadge.textContent = 'Saved';
-			document.querySelector('#admin-last-updated').textContent = staticAdminMode ? STATIC_MODE_NOTE : '';
+			document.querySelector('#admin-last-updated').textContent = '';
 		} catch (error) {
 			stateBadge.className = 'admin-tag unknown booking-save-state';
 			stateBadge.textContent = 'Failed';
@@ -494,7 +490,7 @@
 			});
 			renderMetrics(summary);
 			renderBookings(bookingData.bookings, force);
-			document.querySelector('#admin-last-updated').textContent = staticAdminMode ? STATIC_MODE_NOTE : '';
+			document.querySelector('#admin-last-updated').textContent = '';
 		} catch (error) {
 			document.querySelector('#admin-last-updated').textContent = `Could not refresh bookings: ${error.message}`;
 		}
@@ -562,9 +558,6 @@
 		const actionCol = document.querySelector('#admin-products-action-col');
 		if (actionCol) actionCol.hidden = false;
 		const messageEl = document.querySelector('#admin-products-message');
-		if (messageEl && staticAdminMode && !messageEl.textContent) {
-			messageEl.textContent = INVENTORY_STATIC_NOTE;
-		}
 
 		const body = document.querySelector('#admin-products');
 		if (!products.length) {
@@ -1071,7 +1064,7 @@
 			renderProducts(productData.products);
 			renderReports(reportList.reports);
 			renderRfidPanel(rfidData);
-			document.querySelector('#admin-last-updated').textContent = staticAdminMode ? STATIC_MODE_NOTE : '';
+			document.querySelector('#admin-last-updated').textContent = '';
 		} catch (error) {
 			document.querySelector('#admin-last-updated').textContent = `Could not refresh salon data: ${error.message}`;
 		} finally {

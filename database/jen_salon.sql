@@ -153,8 +153,3 @@ INSERT IGNORE INTO service_stylists (service_id, stylist_id)
 SELECT s.id, st.id FROM services s JOIN stylists st
 WHERE (s.slug NOT IN ('makeup-hair', 'waxing-underarm', 'waxing-legs-half') AND st.slug IN ('jennet', 'gideon', 'shane'))
    OR (s.slug IN ('makeup-hair', 'waxing-underarm', 'waxing-legs-half') AND st.slug = 'jennet');
-
-INSERT IGNORE INTO products (name, sku, stock_quantity, low_stock_threshold, reminder) VALUES
-  ('Salon Shampoo', 'DEMO-SHAMPOO', 8, 5, 'Restock salon shampoo before the next supply run.'),
-  ('Hair Conditioner', 'DEMO-CONDITIONER', 3, 5, 'Low stock: reorder conditioner.'),
-  ('Hair Color Developer', 'DEMO-DEVELOPER', 2, 4, 'Low stock: check developer stock before color appointments.');
