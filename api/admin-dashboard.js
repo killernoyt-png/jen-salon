@@ -486,9 +486,31 @@
 			}
 		};
 		let response;
+		let csrfRetried = false;
 		for (let attempt = 0; ; attempt += 1) {
 			try {
 				response = await fetch(apiUrl(route), requestOptions);
+				if (response.status === 419 && !csrfRetried && route !== 'admin/session') {
+					csrfRetried = true;
+					try {
+						const sessionResponse = await fetch(apiUrl('admin/session'), {
+							cache: 'no-store',
+							credentials: requestOptions.credentials,
+							headers: { Accept: 'application/json' }
+						});
+						const sessionData = await sessionResponse.json();
+						if (sessionResponse.ok && sessionData.csrf_token) {
+							csrfToken = sessionData.csrf_token;
+							requestOptions.headers = {
+								...requestOptions.headers,
+								'X-CSRF-Token': csrfToken
+							};
+							continue;
+						}
+					} catch {
+						// Fall through to the original 419 response below.
+					}
+				}
 				break;
 			} catch (error) {
 				if (requestOptions.method && requestOptions.method !== 'GET' || attempt >= 2) {
