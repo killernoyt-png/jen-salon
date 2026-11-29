@@ -145,6 +145,37 @@ function ensureClientAccountsTable(PDO $pdo): void
     );
 }
 
+// Repair stylist names that were imported once with a UTF-8/Latin-1 mismatch.
+// This is intentionally idempotent so existing Railway databases are corrected
+// on the next request without needing a manual SQL console migration.
+function ensureStylistNames(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+
+    $fixes = [
+        ['jennet', 'Jennet CariÃ±o', 'Jennet Cariño'],
+        ['gideon', 'Gideon CariÃ±o', 'Gideon Cariño'],
+        ['shane', 'Shane CariÃ±o', 'Shane Cariño'],
+    ];
+    // Rebuild the values with escaped UTF-8 bytes to avoid source-file encoding
+    // converting the repair strings a second time.
+    $correctSuffix = "Cari\xC3\xB1o";
+    $incorrectSuffix = "Cari\xC3\x83\xC2\xB1o";
+    $fixes = [
+        ['jennet', 'Jennet ' . $incorrectSuffix, 'Jennet ' . $correctSuffix],
+        ['gideon', 'Gideon ' . $incorrectSuffix, 'Gideon ' . $correctSuffix],
+        ['shane', 'Shane ' . $incorrectSuffix, 'Shane ' . $correctSuffix],
+    ];
+    $update = $pdo->prepare('UPDATE stylists SET name = ? WHERE slug = ? AND name = ?');
+    foreach ($fixes as [$slug, $incorrect, $correct]) {
+        $update->execute([$correct, $slug, $incorrect]);
+    }
+}
+
 function requireMethod(string $expected): void
 {
     if ($_SERVER['REQUEST_METHOD'] !== $expected) {
@@ -315,6 +346,7 @@ $method = $_SERVER['REQUEST_METHOD'];
 
 try {
     $pdo = database($config);
+    ensureStylistNames($pdo);
 
     if ($route === 'health' && $method === 'GET') {
         respond(200, ['ok' => true, 'service' => 'Jen\'s Salon API']);
