@@ -9,3 +9,6 @@ Thumbs.db
 # Uploaded gallery images (keep directory protection .htaccess)
 uploads/gallery/*
 !uploads/gallery/.htaccess
+
+# Local ESP32 Wi-Fi / API credentials (keep secrets.example.h tracked)
+firmware/SalonRfidReader/secrets.h

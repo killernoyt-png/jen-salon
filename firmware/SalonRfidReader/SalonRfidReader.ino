@@ -1,14 +1,29 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <ESPmDNS.h>
 #include <SPI.h>
 #include <MFRC522.h>
 
-const char *WIFI_SSID = "YOUR_WIFI_SSID";
-const char *WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-const char *API_BASE_URL = "http://YOUR_SALON_PC_IP/jen-salon/api/index.php";
-const char *API_URL = "http://YOUR_SALON_PC_IP/jen-salon/api/index.php?route=rfid/scan";
-const char *STATUS_URL = "http://YOUR_SALON_PC_IP/jen-salon/api/index.php?route=rfid/status";
-const char *RFID_API_KEY = "REPLACE_WITH_LONG_RANDOM_KEY";
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#include "secrets.example.h"
+#endif
+
+String activeApiBaseUrl = String("http://") + SALON_PC_HOST + SALON_API_PATH;
+bool mdnsStarted = false;
+
+String apiHealthUrl(const String &baseUrl) {
+  return baseUrl + "?route=health";
+}
+
+String apiScanUrl() {
+  return activeApiBaseUrl + "?route=rfid/scan";
+}
+
+String apiStatusUrl() {
+  return activeApiBaseUrl + "?route=rfid/status";
+}
 
 constexpr uint8_t RFID_SS_PIN = 5;
 constexpr uint8_t RFID_RST_PIN = 22;
@@ -124,6 +139,38 @@ bool connectToWifi() {
   return WiFi.status() == WL_CONNECTED;
 }
 
+bool probeApiBase(const String &candidateBase, uint16_t timeoutMs) {
+  WiFiClient client;
+  HTTPClient http;
+  http.setTimeout(timeoutMs);
+  http.setReuse(false);
+
+  const String healthUrl = apiHealthUrl(candidateBase);
+  if (!http.begin(client, healthUrl)) {
+    lastApiStatus = -1;
+    lastApiDetail = "Invalid API URL: " + candidateBase;
+    return false;
+  }
+
+  lastApiStatus = http.GET();
+  const String payload = lastApiStatus > 0 ? http.getString() : "";
+  if (lastApiStatus == 200 && payload.indexOf("Jen's Salon API") >= 0) {
+    activeApiBaseUrl = candidateBase;
+    apiHealthy = true;
+    lastApiDetail = payload;
+    http.end();
+    return true;
+  }
+
+  if (lastApiStatus > 0) {
+    lastApiDetail = "HTTP " + String(lastApiStatus) + " -> " + payload;
+  } else {
+    lastApiDetail = "HTTP " + String(lastApiStatus) + " (" + http.errorToString(lastApiStatus) + ")";
+  }
+  http.end();
+  return false;
+}
+
 bool checkApiHealth() {
   if (WiFi.status() != WL_CONNECTED) {
     apiHealthy = false;
@@ -132,32 +179,53 @@ bool checkApiHealth() {
     return false;
   }
 
-  WiFiClient client;
-  HTTPClient http;
-  http.setTimeout(6000);
-  http.setReuse(false);
-
-  const String healthUrl = String(API_BASE_URL) + "?route=health";
-  if (!http.begin(client, healthUrl)) {
-    apiHealthy = false;
-    lastApiStatus = -1;
-    lastApiDetail = "Invalid API_BASE_URL";
-    return false;
+  // 1. Try active API URL first
+  if (probeApiBase(activeApiBaseUrl, 4000)) {
+    return true;
   }
 
-  lastApiStatus = http.GET();
-  if (lastApiStatus == 200) {
-    apiHealthy = true;
-    lastApiDetail = http.getString();
-  } else if (lastApiStatus > 0) {
-    apiHealthy = false;
-    lastApiDetail = "HTTP " + String(lastApiStatus) + " -> " + http.getString();
-  } else {
-    apiHealthy = false;
-    lastApiDetail = "HTTP " + String(lastApiStatus) + " (" + http.errorToString(lastApiStatus) + ")";
+  // 2. Fallback to mDNS hostname resolution in case hotspot reassigned the PC IP
+  if (strlen(SALON_PC_MDNS) > 0 && strcmp(SALON_PC_MDNS, "YOUR_SALON_PC_HOSTNAME") != 0) {
+    if (!mdnsStarted) {
+      mdnsStarted = MDNS.begin("jen-salon-rfid");
+    }
+    if (mdnsStarted) {
+      IPAddress mdnsIp = MDNS.queryHost(SALON_PC_MDNS, 2000);
+      if (mdnsIp != IPAddress(0, 0, 0, 0)) {
+        const String mdnsBase = "http://" + mdnsIp.toString() + SALON_API_PATH;
+        if (probeApiBase(mdnsBase, 2500)) {
+          Serial.printf("[API DISCOVERY] Found via mDNS -> %s\n", activeApiBaseUrl.c_str());
+          return true;
+        }
+      }
+    }
   }
-  http.end();
-  return apiHealthy;
+
+  // 3. Fallback to subnet scan (configured last octet first, then .2 through .12)
+  const IPAddress localIp = WiFi.localIP();
+  const String prefix = String(localIp[0]) + "." + String(localIp[1]) + "." + String(localIp[2]) + ".";
+  IPAddress configuredIp;
+  const int preferredOctet = configuredIp.fromString(SALON_PC_HOST) ? configuredIp[3] : 4;
+
+  if (preferredOctet > 1 && preferredOctet != localIp[3]) {
+    const String preferredBase = "http://" + prefix + String(preferredOctet) + SALON_API_PATH;
+    if (preferredBase != activeApiBaseUrl && probeApiBase(preferredBase, 1200)) {
+      Serial.printf("[API DISCOVERY] Found via subnet (.%d) -> %s\n", preferredOctet, activeApiBaseUrl.c_str());
+      return true;
+    }
+  }
+
+  for (int octet = 2; octet <= 12; octet++) {
+    if (octet == localIp[3] || octet == preferredOctet) continue;
+    const String candidateBase = "http://" + prefix + String(octet) + SALON_API_PATH;
+    if (probeApiBase(candidateBase, 1200)) {
+      Serial.printf("[API DISCOVERY] Found via subnet (.%d) -> %s\n", octet, activeApiBaseUrl.c_str());
+      return true;
+    }
+  }
+
+  apiHealthy = false;
+  return false;
 }
 
 void sendDeviceHeartbeat() {
@@ -167,7 +235,7 @@ void sendDeviceHeartbeat() {
   HTTPClient http;
   http.setTimeout(5000);
   http.setReuse(false);
-  if (!http.begin(client, STATUS_URL)) return;
+  if (!http.begin(client, apiStatusUrl())) return;
 
   char verHex[6];
   char txHex[6];
@@ -216,9 +284,9 @@ void printDiagnostics() {
 
   // 3. Backend API & MySQL
   if (apiHealthy) {
-    Serial.printf("[3] Backend API  : OK (HTTP 200 -> %s)\n", API_BASE_URL);
+    Serial.printf("[3] Backend API  : OK (HTTP 200 -> %s)\n", activeApiBaseUrl.c_str());
   } else {
-    Serial.printf("[3] Backend API  : PROBLEM (%s)\n", lastApiDetail.c_str());
+    Serial.printf("[3] Backend API  : PROBLEM (%s -> %s)\n", activeApiBaseUrl.c_str(), lastApiDetail.c_str());
   }
 
   // 4. Plain-English diagnosis of WHERE the problem is
@@ -229,7 +297,7 @@ void printDiagnostics() {
   } else if (!wifiOk) {
     Serial.println("[4] Problem      : WI-FI -> Check hotspot name/password (must be 2.4 GHz).");
   } else if (!apiHealthy) {
-    Serial.println("[4] Problem      : SERVER/IP/FIREWALL -> Check Laragon Apache & MySQL, PC IP (10.190.7.4), and Windows Firewall port 80.");
+    Serial.printf("[4] Problem      : SERVER/IP/FIREWALL -> Check Laragon Apache & MySQL, PC host (%s / %s), and Windows Firewall port 80.\n", SALON_PC_HOST, SALON_PC_MDNS);
   } else {
     Serial.println("[4] Problem      : NONE - System ready! Tap a 13.56 MHz RFID card.");
   }
@@ -247,8 +315,9 @@ void sendCardScan(const String &uid) {
   HTTPClient http;
   http.setTimeout(8000);
   http.setReuse(false);
-  if (!http.begin(client, API_URL)) {
-    Serial.println("[SCAN PROBLEM] Invalid API_URL.");
+  const String scanUrl = apiScanUrl();
+  if (!http.begin(client, scanUrl)) {
+    Serial.println("[SCAN PROBLEM] Invalid scan URL.");
     return;
   }
 
@@ -344,7 +413,7 @@ void loop() {
 
   const String uid = cardUidToHex(reader.uid);
   if (uid != lastCardUid || now - lastScanAt > 3000) {
-    Serial.printf("[CARD TAPPED] UID = %s -> sending to %s\n", uid.c_str(), API_URL);
+    Serial.printf("[CARD TAPPED] UID = %s -> sending to %s\n", uid.c_str(), apiScanUrl().c_str());
     sendCardScan(uid);
     lastCardUid = uid;
     lastScanAt = now;
