@@ -2,8 +2,8 @@
 set -eu
 
 initialize_database() {
-  if [ -z "${MYSQLHOST:-}" ] || [ -z "${MYSQLPASSWORD:-}" ]; then
-    echo "Railway MySQL variables are not configured" >&2
+  if [ -z "${MYSQLHOST:-}" ]; then
+    echo "Railway MySQL host is not configured" >&2
     return 0
   fi
 
@@ -13,8 +13,11 @@ initialize_database() {
   echo "Initializing MySQL at ${MYSQLHOST}:${MYSQLPORT}/${MYSQLDATABASE} as ${MYSQLUSER}"
 
   i=0
-  until mysqladmin ping -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" --silent; do
+  until mysqladmin ping --protocol=TCP --connect-timeout=2 -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p"$MYSQLPASSWORD" --silent; do
     i=$((i + 1))
+    if [ "$i" -eq 1 ]; then
+      echo "MySQL readiness check failed; retrying" >&2
+    fi
     if [ "$i" -ge 30 ]; then
       echo "MySQL did not become ready in time; the API will remain available while it retries on restart" >&2
       return 0
