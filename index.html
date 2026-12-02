@@ -2924,7 +2924,8 @@
 
 		document.querySelector('#booking-form').addEventListener('submit', async (event) => {
 			event.preventDefault();
-			const formData = new FormData(event.currentTarget);
+			const form = event.currentTarget;
+			const formData = new FormData(form);
 			const service = services.find((item) => item.id === formData.get('service'));
 			const stylist = stylists.find((item) => item.id === formData.get('stylist'));
 			if (!formData.get('appointmentDate')) {
@@ -2937,7 +2938,7 @@
 			const date = new Date(`${formData.get('appointmentDate')}T12:00:00`);
 			const dateLabel = date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 			const confirmation = document.querySelector('#booking-confirmation');
-			const submitButton = event.currentTarget.querySelector('button[type="submit"]');
+			const submitButton = form.querySelector('button[type="submit"]');
 			submitButton.disabled = true;
 			try {
 				let summary;
@@ -2972,7 +2973,7 @@
 				showToast(summary);
 				confirmation.textContent = summary;
 				confirmation.hidden = false;
-				event.currentTarget.reset();
+				form.reset();
 				syncPaymentGcashNote('paymentMethod', '#booking-payment-gcash-note');
 				preferredStylistId = '';
 				renderStylists();
