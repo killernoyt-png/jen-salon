@@ -11,7 +11,7 @@
 #include "secrets.example.h"
 #endif
 
-#define FIRMWARE_VERSION "2.1 online+LAN auto-discovery"
+#define FIRMWARE_VERSION "2.2 supabase-rpc+LAN"
 
 const String lanApiBaseUrl = String("http://") + SALON_PC_HOST + SALON_API_PATH;
 const String onlineApiBaseUrl = String(ONLINE_API_BASE_URL);
@@ -19,6 +19,32 @@ bool mdnsStarted = false;
 
 bool hasOnlineApi() {
   return onlineApiBaseUrl.length() > 0 && !onlineApiBaseUrl.startsWith("https://YOUR_") && onlineApiBaseUrl.indexOf("YOUR_") < 0;
+}
+
+bool isSupabaseRpc(const String &url) {
+  return url.indexOf("/rest/v1/rpc/") >= 0;
+}
+
+int extractJsonIntField(const String &json, const char *fieldKey, int fallbackValue) {
+  const int keyIdx = json.indexOf(fieldKey);
+  if (keyIdx < 0) return fallbackValue;
+  int i = keyIdx + strlen(fieldKey);
+  const int len = json.length();
+  while (i < len && (json[i] == ' ' || json[i] == '\t' || json[i] == '\r' || json[i] == '\n')) {
+    i++;
+  }
+  if (i >= len || json[i] < '0' || json[i] > '9') return fallbackValue;
+  int val = 0;
+  while (i < len && json[i] >= '0' && json[i] <= '9') {
+    val = val * 10 + (json[i] - '0');
+    i++;
+  }
+  return val;
+}
+
+bool jsonHasTrueField(const String &json, const char *key) {
+  return json.indexOf(String("\"") + key + "\":true") >= 0
+      || json.indexOf(String("\"") + key + "\": true") >= 0;
 }
 
 String activeApiBaseUrl = hasOnlineApi() ? onlineApiBaseUrl : lanApiBaseUrl;
@@ -168,14 +194,21 @@ bool probeApiBase(const String &candidateBase, uint16_t timeoutMs) {
 
   lastProbeUrl = candidateBase;
   http.setConnectTimeout(timeoutMs);
-  const String healthUrl = apiHealthUrl(candidateBase);
+  const bool useRpc = isSupabaseRpc(candidateBase);
+  const String healthUrl = useRpc ? candidateBase : apiHealthUrl(candidateBase);
   if (!beginHttp(http, client, secureClient, healthUrl)) {
     lastApiStatus = -1;
-    lastApiDetail = "Check API URL and SALON_API_ROOT_CA for HTTPS";
+    lastApiDetail = "Check API URL and TLS connection for HTTPS";
     return false;
   }
 
-  lastApiStatus = http.GET();
+  if (useRpc) {
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("apikey", SUPABASE_PUBLISHABLE_KEY);
+    lastApiStatus = http.POST("{\"p_route\":\"health\",\"p_method\":\"GET\"}");
+  } else {
+    lastApiStatus = http.GET();
+  }
   const String payload = lastApiStatus > 0 ? http.getString() : "";
   if (lastApiStatus == 200 && payload.indexOf("Jen's Salon API") >= 0) {
     activeApiBaseUrl = candidateBase;
@@ -265,7 +298,9 @@ void sendDeviceHeartbeat() {
   HTTPClient http;
   http.setTimeout(8000);
   http.setReuse(false);
-  if (!beginHttp(http, client, secureClient, apiStatusUrl())) return;
+  const bool useRpc = isSupabaseRpc(activeApiBaseUrl);
+  const String statusUrl = useRpc ? activeApiBaseUrl : apiStatusUrl();
+  if (!beginHttp(http, client, secureClient, statusUrl)) return;
 
   char verHex[6];
   char txHex[6];
@@ -281,8 +316,15 @@ void sendDeviceHeartbeat() {
                 ",\"rssi\":" + String(WiFi.RSSI()) + "}";
 
   http.addHeader("Content-Type", "application/json");
-  http.addHeader("X-RFID-Key", RFID_API_KEY);
-  http.POST(body);
+  if (useRpc) {
+    http.addHeader("apikey", SUPABASE_PUBLISHABLE_KEY);
+    String rpcPayload = String("{\"p_route\":\"rfid/status\",\"p_method\":\"POST\",\"p_rfid_key\":\"") +
+                        RFID_API_KEY + "\",\"p_body\":" + body + "}";
+    http.POST(rpcPayload);
+  } else {
+    http.addHeader("X-RFID-Key", RFID_API_KEY);
+    http.POST(body);
+  }
   http.end();
 }
 
@@ -353,14 +395,22 @@ void sendCardScan(const String &uid) {
     HTTPClient http;
     http.setTimeout(9000);
     http.setReuse(false);
-    const String scanUrl = apiScanUrl();
+    const bool useRpc = isSupabaseRpc(activeApiBaseUrl);
+    const String scanUrl = useRpc ? activeApiBaseUrl : apiScanUrl();
     if (!beginHttp(http, client, secureClient, scanUrl)) {
       Serial.println("[SCAN PROBLEM] Invalid scan URL.");
       return;
     }
     http.addHeader("Content-Type", "application/json");
-    http.addHeader("X-RFID-Key", RFID_API_KEY);
-    status = http.POST(body);
+    if (useRpc) {
+      http.addHeader("apikey", SUPABASE_PUBLISHABLE_KEY);
+      String rpcPayload = String("{\"p_route\":\"rfid/scan\",\"p_method\":\"POST\",\"p_rfid_key\":\"") +
+                          RFID_API_KEY + "\",\"p_body\":" + body + "}";
+      status = http.POST(rpcPayload);
+    } else {
+      http.addHeader("X-RFID-Key", RFID_API_KEY);
+      status = http.POST(body);
+    }
     response = status > 0 ? http.getString() : http.errorToString(status);
     http.end();
     if (status > 0) break;
@@ -368,8 +418,12 @@ void sendCardScan(const String &uid) {
     if (!checkApiHealth()) break;
   }
 
+  if (status == 200 && isSupabaseRpc(activeApiBaseUrl)) {
+    status = extractJsonIntField(response, "\"status\":", 200);
+  }
+
   if (status == 200) {
-    if (response.indexOf("\"auto_registered\":true") >= 0) {
+    if (jsonHasTrueField(response, "auto_registered")) {
       beepAutoRegistered();
       Serial.printf("[SCAN OK - NEW AUTO-REGISTERED] Card %s -> %s\n", uid.c_str(), response.c_str());
     } else {

@@ -2,8 +2,11 @@
 	'use strict';
 
 	const apiBase = ((window.SALON_CONFIG && window.SALON_CONFIG.apiBase) || 'api/index.php').replace(/\/+$/, '');
+	const supabaseKey = (window.SALON_CONFIG && window.SALON_CONFIG.supabaseKey) || '';
+	const apiIsSupabaseRpc = /\/rest\/v1\/rpc\//i.test(apiBase);
+	const ADMIN_TOKEN_KEY = 'jen_salon_admin_token';
 	const apiCrossOrigin = /^https?:\/\//i.test(apiBase);
-	const assetBase = apiCrossOrigin ? apiBase.replace(/api\/index\.php$/i, '') : '';
+	const assetBase = apiCrossOrigin && !apiIsSupabaseRpc ? apiBase.replace(/api\/index\.php$/i, '') : '';
 	const apiUrl = (route) => `${apiBase}?route=${encodeURIComponent(route)}`;
 	const assetUrl = (url) => (/^(https?:|data:)/i.test(String(url || '')) ? String(url) : `${assetBase}${url}`);
 	let mustChangePassword = false;
@@ -470,9 +473,84 @@
 		return `₱${Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 	}
 
+	async function supabaseRpcRequest(route, options = {}) {
+		const method = String(options.method || 'GET').toUpperCase();
+		let parsedBody = {};
+		if (options.body instanceof FormData) {
+			if (route !== 'admin/gallery') {
+				throw new Error('Report file uploads require a PHP server. Excel, Word, and PDF exports work directly in your browser.');
+			}
+			const file = options.body.get('image_file');
+			const imageUrl = file instanceof File && file.size > 0
+				? await fileToCompactDataUrl(file)
+				: String(options.body.get('image_url') || '').trim();
+			parsedBody = {
+				title: String(options.body.get('title') || '').trim(),
+				client_label: String(options.body.get('client_label') || '').trim(),
+				caption: String(options.body.get('caption') || '').trim(),
+				image_url: imageUrl
+			};
+		} else if (typeof options.body === 'string' && options.body) {
+			try { parsedBody = JSON.parse(options.body); } catch { parsedBody = {}; }
+		}
+		const adminToken = window.sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
+		const rpcOptions = {
+			method: 'POST',
+			cache: 'no-store',
+			credentials: 'omit',
+			headers: {
+				'Content-Type': 'application/json',
+				apikey: supabaseKey
+			},
+			body: JSON.stringify({
+				p_route: route,
+				p_method: method,
+				p_body: parsedBody,
+				p_admin_token: adminToken
+			})
+		};
+		let response;
+		for (let attempt = 0; ; attempt += 1) {
+			try {
+				response = await fetch(apiBase, rpcOptions);
+				break;
+			} catch (error) {
+				if (method !== 'GET' || attempt >= 2) throw error;
+				await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+			}
+		}
+		const contentType = response.headers.get('content-type') || '';
+		if (!contentType.includes('application/json')) {
+			throw new Error('The salon API returned an invalid response.');
+		}
+		const envelope = await response.json();
+		if (!response.ok) {
+			throw new Error(envelope.message || envelope.error || 'The salon API request failed.');
+		}
+		const status = Number(envelope.status || 200);
+		const data = envelope.data || {};
+		if (data.admin_token) {
+			window.sessionStorage.setItem(ADMIN_TOKEN_KEY, data.admin_token);
+		}
+		if (status === 401 || (route === 'admin/logout' && status < 400) || (route === 'admin/session' && !data.authenticated)) {
+			window.sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+		}
+		if (status === 403 && data.must_change_password) {
+			mustChangePassword = true;
+			setAdminTab('password');
+		}
+		if (status >= 400) {
+			throw new Error(data.error || 'The salon API request failed.');
+		}
+		return data;
+	}
+
 	async function request(route, options = {}) {
 		if (staticAdminMode) {
 			return staticApiRequest(route, options);
+		}
+		if (apiIsSupabaseRpc) {
+			return supabaseRpcRequest(route, options);
 		}
 		const allowStaticFallback = !apiCrossOrigin;
 		const requestOptions = {

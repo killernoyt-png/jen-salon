@@ -12,7 +12,7 @@
 	<link rel="manifest" href="manifest.webmanifest" />
 	<link rel="icon" type="image/svg+xml" href="icon.svg" />
 	<link rel="apple-touch-icon" href="icon.svg" />
-	<script src="site-config.js?v=1"></script>
+	<script src="site-config.js?v=2"></script>
 	<link rel="preconnect" href="https://fonts.googleapis.com" />
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600&family=Parisienne&display=swap" rel="stylesheet" />
@@ -1996,8 +1996,11 @@
 
 	<script>
 		const SALON_API_BASE = ((window.SALON_CONFIG && window.SALON_CONFIG.apiBase) || 'api/index.php').replace(/\/+$/, '');
+		const SALON_SUPABASE_KEY = (window.SALON_CONFIG && window.SALON_CONFIG.supabaseKey) || '';
+		const SALON_IS_SUPABASE_RPC = /\/rest\/v1\/rpc\//i.test(SALON_API_BASE);
+		const CLIENT_TOKEN_KEY = 'jen_salon_client_token';
 		const SALON_API_CROSS_ORIGIN = /^https?:\/\//i.test(SALON_API_BASE);
-		const SALON_ASSET_BASE = SALON_API_CROSS_ORIGIN ? SALON_API_BASE.replace(/api\/index\.php$/i, '') : '';
+		const SALON_ASSET_BASE = SALON_API_CROSS_ORIGIN && !SALON_IS_SUPABASE_RPC ? SALON_API_BASE.replace(/api\/index\.php$/i, '') : '';
 		const salonAssetUrl = (url) => (/^(https?:|data:)/i.test(String(url || '')) ? String(url) : `${SALON_ASSET_BASE}${url}`);
 		const toast = document.querySelector('.toast');
 		const menuToggle = document.querySelector('.menu-toggle');
@@ -2051,6 +2054,59 @@
 		];
 
 		async function apiRequest(route, options = {}) {
+			if (SALON_IS_SUPABASE_RPC) {
+				const method = String(options.method || 'GET').toUpperCase();
+				let parsedBody = {};
+				if (typeof options.body === 'string' && options.body) {
+					try { parsedBody = JSON.parse(options.body); } catch { parsedBody = {}; }
+				}
+				const clientToken = window.sessionStorage.getItem(CLIENT_TOKEN_KEY) || '';
+				const rpcOptions = {
+					method: 'POST',
+					cache: 'no-store',
+					credentials: 'omit',
+					headers: {
+						'Content-Type': 'application/json',
+						apikey: SALON_SUPABASE_KEY
+					},
+					body: JSON.stringify({
+						p_route: route,
+						p_method: method,
+						p_body: parsedBody,
+						p_client_token: clientToken
+					})
+				};
+				let response;
+				for (let attempt = 0; ; attempt += 1) {
+					try {
+						response = await fetch(SALON_API_BASE, rpcOptions);
+						break;
+					} catch (error) {
+						if (method !== 'GET' || attempt >= 2) throw error;
+						await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+					}
+				}
+				const contentType = response.headers.get('content-type') || '';
+				if (!contentType.includes('application/json')) {
+					throw new Error('Salon API unavailable in static preview.');
+				}
+				const envelope = await response.json();
+				if (!response.ok) {
+					throw new Error(envelope.message || envelope.error || 'The salon API request failed.');
+				}
+				const status = Number(envelope.status || 200);
+				const data = envelope.data || {};
+				if (data.client_token) {
+					window.sessionStorage.setItem(CLIENT_TOKEN_KEY, data.client_token);
+				}
+				if ((route === 'client/logout' && status < 400) || (route === 'client/session' && !data.authenticated)) {
+					window.sessionStorage.removeItem(CLIENT_TOKEN_KEY);
+				}
+				if (status >= 400) {
+					throw new Error(data.error || 'The salon API request failed.');
+				}
+				return data;
+			}
 			const requestOptions = {
 				...options,
 				cache: 'no-store',
@@ -3249,6 +3305,7 @@
 			} catch {
 				// Always sign out locally as well
 			}
+			window.sessionStorage.removeItem(CLIENT_TOKEN_KEY);
 			window.sessionStorage.removeItem(STATIC_CLIENT_AUTH_KEY);
 			applyClientAccount(null);
 			showToast('Signed out.');
@@ -3265,6 +3322,6 @@
 		loadGallery();
 		loadClientSession();
 	</script>
-	<script src="api/admin-dashboard.js?v=20"></script>
+	<script src="api/admin-dashboard.js?v=21"></script>
 </body>
 </html>
