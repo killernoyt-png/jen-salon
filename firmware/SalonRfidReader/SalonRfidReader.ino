@@ -472,7 +472,12 @@ void loop() {
     if (readerReady) {
       readerVersion = reader.PCD_ReadRegister(reader.VersionReg);
       readerTxControl = reader.PCD_ReadRegister(reader.TxControlReg);
-      if (readerVersion == 0x00 || readerVersion == 0xFF) readerReady = false;
+      if (readerVersion == 0x00 || readerVersion == 0xFF) {
+        readerReady = false;
+      } else if ((readerTxControl & 0x03) != 0x03) {
+        // RC522 reset (reseat or brief 3.3V dip); re-initialize and turn RF antenna back on.
+        initRfidReader();
+      }
     }
     if (connectToWifi()) {
       checkApiHealth();
