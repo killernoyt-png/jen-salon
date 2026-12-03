@@ -915,6 +915,9 @@
 		.rfid-scan-readout h3 { margin: 0; color: var(--rose-deep); font-family: 'Playfair Display', Georgia, serif; font-size: 25px; font-weight: 600; }
 		.rfid-scan-readout p { margin: 0; color: #3f3335; font-size: 13.5px; line-height: 1.6; }
 		.rfid-uid-code { display: inline-block; padding: 3px 8px; background: var(--white); border: 1px solid rgba(134, 82, 96, .25); border-radius: 6px; box-shadow: 0 1px 3px rgba(56, 31, 39, .06); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; letter-spacing: .5px; color: var(--rose-deep); font-weight: 600; }
+		.rfid-inline-edit { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+		.admin-table input.rfid-client-name-input { width: 195px; min-width: 180px; }
+		.admin-table input.rfid-client-points { width: 88px; min-width: 80px; }
 		.rfid-live-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 		.admin-rfid-content { display: grid; gap: 16px; padding: 17px 18px; }
 		.admin-rfid-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; background: linear-gradient(135deg, #f6ece8 0%, #eedee1 100%); border: 1px solid rgba(134, 82, 96, .18); border-radius: 10px; font-size: 11px; }
@@ -1219,6 +1222,7 @@
 			.admin-gallery-form input[type="url"], .admin-table input, .admin-table select {
 				font-size: 16px;
 			}
+			.admin-table input.rfid-client-name-input { width: 215px; min-width: 200px; }
 			.account-card { padding: 20px 18px; }
 			.gallery-lightbox { padding: 12px; }
 			.gallery-lightbox-close { width: 42px; height: 42px; }
@@ -3323,6 +3327,6 @@
 		loadGallery();
 		loadClientSession();
 	</script>
-	<script src="api/admin-dashboard.js?v=21"></script>
+	<script src="api/admin-dashboard.js?v=22"></script>
 </body>
 </html>

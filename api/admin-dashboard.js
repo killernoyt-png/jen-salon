@@ -25,6 +25,11 @@
 	let rfidPollTimer = null;
 	let rfidPollInFlight = false;
 	let rfidEditInProgress = false;
+	let rfidDataEpoch = 0;
+	let lastRfidClientsSignature = '';
+	let lastRfidScansSignature = '';
+	const rfidSavingIds = new Set();
+	const hasDirtyRfidInputs = (clientsBody) => Boolean(clientsBody && clientsBody.querySelector('input[data-dirty="1"]'));
 	let bookingsPollTimer = null;
 	let lastBookingsSignature = '';
 	const savingBookings = new Set();
@@ -628,6 +633,10 @@
 		clearInterval(bookingsPollTimer);
 		bookingsPollTimer = null;
 		lastBookingsSignature = '';
+		lastRfidClientsSignature = '';
+		lastRfidScansSignature = '';
+		rfidEditInProgress = false;
+		rfidSavingIds.clear();
 	}
 
 	function showDashboard() {
@@ -648,7 +657,7 @@
 		rfidPollTimer = setInterval(() => {
 			if (isAdminPage() && !dashboardView.classList.contains('admin-hidden')) loadRfidPanel();
 			else clearInterval(rfidPollTimer);
-		}, 1000);
+		}, 2500);
 		clearInterval(bookingsPollTimer);
 		bookingsPollTimer = setInterval(() => {
 			if (isAdminPage() && !dashboardView.classList.contains('admin-hidden')) refreshBookingsLive();
@@ -1089,7 +1098,7 @@
 		}
 	}
 
-	function renderRfidPanel(rfidData) {
+	function renderRfidPanel(rfidData, force = false) {
 		const statusPill = document.querySelector('#admin-rfid-status');
 		const latestEl = document.querySelector('#admin-rfid-latest');
 		const useLatestButton = document.querySelector('#admin-rfid-use-latest');
@@ -1098,13 +1107,22 @@
 		if (!statusPill || !clientsBody || !scansBody) return;
 		if (!clientsBody.dataset.editTracking) {
 			clientsBody.dataset.editTracking = '1';
-			clientsBody.addEventListener('focusin', () => {
-				rfidEditInProgress = true;
+			const markEditing = () => { rfidEditInProgress = true; };
+			clientsBody.addEventListener('pointerdown', markEditing);
+			clientsBody.addEventListener('mousedown', markEditing);
+			clientsBody.addEventListener('focusin', markEditing);
+			clientsBody.addEventListener('input', (event) => {
+				if (event.target instanceof HTMLInputElement && event.target.matches('.rfid-client-name-input, .rfid-client-points')) {
+					event.target.dataset.dirty = '1';
+					rfidEditInProgress = true;
+				}
 			});
 			clientsBody.addEventListener('focusout', () => {
 				setTimeout(() => {
-					rfidEditInProgress = clientsBody.contains(document.activeElement);
-				}, 0);
+					rfidEditInProgress = clientsBody.contains(document.activeElement)
+						|| hasDirtyRfidInputs(clientsBody)
+						|| rfidSavingIds.size > 0;
+				}, 150);
 			});
 		}
 
@@ -1126,191 +1144,233 @@
 			latestEl.textContent = 'No RFID card scans recorded yet. Tap a card on the ESP32 reader.';
 			useLatestButton.hidden = true;
 		}
-		if (rfidEditInProgress) return;
 
-		if (!rfidData.clients.length) {
+		const scansList = Array.isArray(rfidData.scans) ? rfidData.scans : [];
+		const scansSig = JSON.stringify(scansList);
+		if (force || scansSig !== lastRfidScansSignature) {
+			lastRfidScansSignature = scansSig;
+			if (!scansList.length) {
+				scansBody.innerHTML = '<tr><td class="admin-empty" colspan="5">No RFID scans have been logged yet.</td></tr>';
+			} else {
+				scansBody.innerHTML = scansList.map((scan) => {
+					const scanned = new Date(scan.scanned_at.replace(' ', 'T'));
+					const scannedLabel = Number.isNaN(scanned.getTime()) ? scan.scanned_at : scanned.toLocaleString();
+					const recognized = scan.result === 'recognized';
+					return `<tr>
+						<td><span class="rfid-uid-code">${escapeHtml(scan.card_uid)}</span></td>
+						<td>${scan.client_name ? `<strong>${escapeHtml(scan.client_name)}</strong>` : '—'}</td>
+						<td><span class="admin-tag ${recognized ? 'recognized' : 'unknown'}">${recognized ? 'Recognized' : 'Unknown'}</span></td>
+						<td>${escapeHtml(scannedLabel)}</td>
+						<td>${recognized ? '—' : `<button class="admin-secondary-button rfid-fill-uid" type="button" data-uid="${escapeHtml(scan.card_uid)}">Register UID</button>`}</td>
+					</tr>`;
+				}).join('');
+
+				scansBody.querySelectorAll('.rfid-fill-uid').forEach((button) => {
+					button.addEventListener('click', () => {
+						const uidInput = document.querySelector('#admin-rfid-card-uid');
+						const nameInput = document.querySelector('#admin-rfid-client-name');
+						uidInput.value = button.dataset.uid;
+						nameInput.focus();
+					});
+				});
+			}
+		}
+
+		const clientsList = Array.isArray(rfidData.clients) ? rfidData.clients : [];
+		const clientsSig = JSON.stringify(clientsList);
+		const shouldSkipClients = !force && (
+			rfidEditInProgress
+			|| rfidSavingIds.size > 0
+			|| hasDirtyRfidInputs(clientsBody)
+			|| clientsBody.contains(document.activeElement)
+			|| clientsSig === lastRfidClientsSignature
+		);
+		if (shouldSkipClients) return;
+		lastRfidClientsSignature = clientsSig;
+
+		if (!clientsList.length) {
 			clientsBody.innerHTML = '<tr><td class="admin-empty" colspan="6">No RFID cards registered yet. Tap a card or enter a UID above.</td></tr>';
-		} else {
-			clientsBody.innerHTML = rfidData.clients.map((client) => {
-				const added = new Date(client.created_at.replace(' ', 'T'));
-				const addedLabel = Number.isNaN(added.getTime()) ? client.created_at : added.toLocaleString();
-				const pts = Number(client.loyalty_points || 0);
-				return `<tr data-rfid-client-id="${client.id}">
-					<td>
-						<input class="rfid-client-name-input" type="text" maxlength="120" value="${escapeHtml(client.name)}" style="width:140px" aria-label="Client name" />
+			return;
+		}
+
+		clientsBody.innerHTML = clientsList.map((client) => {
+			const added = new Date(client.created_at.replace(' ', 'T'));
+			const addedLabel = Number.isNaN(added.getTime()) ? client.created_at : added.toLocaleString();
+			const pts = Number(client.loyalty_points || 0);
+			return `<tr data-rfid-client-id="${client.id}">
+				<td>
+					<div class="rfid-inline-edit">
+						<input class="rfid-client-name-input" type="text" maxlength="120" value="${escapeHtml(client.name)}" aria-label="Client name" />
 						<button class="admin-secondary-button rfid-name-save" type="button">Rename</button>
-					</td>
-					<td><span class="rfid-uid-code">${escapeHtml(client.rfid_uid)}</span></td>
-					<td>
+					</div>
+				</td>
+				<td><span class="rfid-uid-code">${escapeHtml(client.rfid_uid)}</span></td>
+				<td>
+					<div class="rfid-inline-edit">
 						<input class="rfid-client-points" type="number" min="0" max="1000000" step="1" value="${pts}" aria-label="Loyalty points" />
 						<button class="admin-secondary-button rfid-points-save" type="button">Save</button>
 						${pts >= 250 ? `<button class="admin-secondary-button rfid-points-redeem" type="button" data-points="${pts}">Redeem -250</button>` : ''}
-					</td>
-					<td><span class="admin-tag ${client.is_active ? 'recognized' : 'unknown'}">${client.is_active ? 'Active' : 'Inactive'}</span></td>
-					<td>${escapeHtml(addedLabel)}</td>
-					<td>
-						<button class="admin-secondary-button rfid-client-toggle" type="button" data-next-active="${client.is_active ? '0' : '1'}">${client.is_active ? 'Deactivate' : 'Activate'}</button>
-						<button class="admin-secondary-button rfid-client-delete" type="button">Remove</button>
-					</td>
-				</tr>`;
-			}).join('');
+					</div>
+				</td>
+				<td><span class="admin-tag ${client.is_active ? 'recognized' : 'unknown'}">${client.is_active ? 'Active' : 'Inactive'}</span></td>
+				<td>${escapeHtml(addedLabel)}</td>
+				<td>
+					<button class="admin-secondary-button rfid-client-toggle" type="button" data-next-active="${client.is_active ? '0' : '1'}">${client.is_active ? 'Deactivate' : 'Activate'}</button>
+					<button class="admin-secondary-button rfid-client-delete" type="button">Remove</button>
+				</td>
+			</tr>`;
+		}).join('');
 
-			clientsBody.querySelectorAll('.rfid-name-save').forEach((button) => {
-				button.addEventListener('click', async () => {
-					rfidEditInProgress = false;
-					const row = button.closest('tr');
-					const message = document.querySelector('#admin-rfid-message');
-					const nameVal = row.querySelector('.rfid-client-name-input').value.trim();
-					button.disabled = true;
-					try {
-						const result = await request('admin/rfid/clients/name', {
-							method: 'POST',
-							body: JSON.stringify({
-								id: Number(row.dataset.rfidClientId),
-								name: nameVal
-							})
-						});
-						message.textContent = `${result.message} (${result.name})`;
-						await loadRfidPanel();
-					} catch (error) {
-						message.textContent = `Could not rename client: ${error.message}`;
-					} finally {
-						button.disabled = false;
-					}
-				});
+		const runRfidClientAction = async (row, button, work, successText, errorPrefix) => {
+			const clientId = Number(row.dataset.rfidClientId);
+			const message = document.querySelector('#admin-rfid-message');
+			rfidDataEpoch += 1;
+			rfidSavingIds.add(clientId);
+			button.disabled = true;
+			if (message) message.textContent = 'Saving…';
+			try {
+				const result = await work(clientId);
+				row.querySelectorAll('input').forEach((input) => { delete input.dataset.dirty; });
+				rfidSavingIds.delete(clientId);
+				rfidEditInProgress = hasDirtyRfidInputs(clientsBody);
+				lastRfidClientsSignature = '';
+				if (message) message.textContent = successText(result);
+				await loadRfidPanel(true);
+			} catch (error) {
+				rfidSavingIds.delete(clientId);
+				rfidEditInProgress = clientsBody.contains(document.activeElement) || hasDirtyRfidInputs(clientsBody);
+				if (message) message.textContent = `${errorPrefix}: ${error.message}`;
+			} finally {
+				button.disabled = false;
+			}
+		};
+
+		clientsBody.querySelectorAll('.rfid-client-name-input').forEach((input) => {
+			input.addEventListener('keydown', (event) => {
+				if (event.key === 'Enter') {
+					event.preventDefault();
+					input.closest('tr')?.querySelector('.rfid-name-save')?.click();
+				}
 			});
-
-			clientsBody.querySelectorAll('.rfid-points-save').forEach((button) => {
-				button.addEventListener('click', async () => {
-					rfidEditInProgress = false;
-					const row = button.closest('tr');
-					const message = document.querySelector('#admin-rfid-message');
-					const pointsVal = Number(row.querySelector('.rfid-client-points').value);
-					button.disabled = true;
-					try {
-						const result = await request('admin/rfid/clients/points', {
-							method: 'POST',
-							body: JSON.stringify({
-								id: Number(row.dataset.rfidClientId),
-								loyalty_points: pointsVal
-							})
-						});
-						message.textContent = `${result.message} (${result.loyalty_points} pts)`;
-						await loadRfidPanel();
-					} catch (error) {
-						message.textContent = `Could not update points: ${error.message}`;
-					} finally {
-						button.disabled = false;
-					}
-				});
+		});
+		clientsBody.querySelectorAll('.rfid-client-points').forEach((input) => {
+			input.addEventListener('keydown', (event) => {
+				if (event.key === 'Enter') {
+					event.preventDefault();
+					input.closest('tr')?.querySelector('.rfid-points-save')?.click();
+				}
 			});
+		});
 
-			clientsBody.querySelectorAll('.rfid-points-redeem').forEach((button) => {
-				button.addEventListener('click', async () => {
-					rfidEditInProgress = false;
-					const currentPts = Number(button.dataset.points || 0);
-					if (currentPts < 250 || !window.confirm('Redeem 250 loyalty points for 10% off?')) return;
-					const row = button.closest('tr');
-					const message = document.querySelector('#admin-rfid-message');
-					button.disabled = true;
-					try {
-						const result = await request('admin/rfid/clients/points', {
-							method: 'POST',
-							body: JSON.stringify({
-								id: Number(row.dataset.rfidClientId),
-								loyalty_points: currentPts - 250
-							})
-						});
-						message.textContent = `250 points redeemed! Remaining: ${result.loyalty_points} pts.`;
-						await loadRfidPanel();
-					} catch (error) {
-						message.textContent = `Could not redeem points: ${error.message}`;
-					} finally {
-						button.disabled = false;
-					}
-				});
-			});
-
-			clientsBody.querySelectorAll('.rfid-client-toggle').forEach((button) => {
-				button.addEventListener('click', async () => {
-					rfidEditInProgress = false;
-					const row = button.closest('tr');
-					const message = document.querySelector('#admin-rfid-message');
-					button.disabled = true;
-					try {
-						const result = await request('admin/rfid/clients/status', {
-							method: 'POST',
-							body: JSON.stringify({
-								id: Number(row.dataset.rfidClientId),
-								is_active: button.dataset.nextActive === '1'
-							})
-						});
-						message.textContent = result.message;
-						await loadRfidPanel();
-					} catch (error) {
-						message.textContent = `Could not update card status: ${error.message}`;
-					} finally {
-						button.disabled = false;
-					}
-				});
-			});
-
-			clientsBody.querySelectorAll('.rfid-client-delete').forEach((button) => {
-				button.addEventListener('click', async () => {
-					rfidEditInProgress = false;
-					if (!window.confirm('Remove this registered RFID client card?')) return;
-					const row = button.closest('tr');
-					const message = document.querySelector('#admin-rfid-message');
-					button.disabled = true;
-					try {
-						const result = await request('admin/rfid/clients/delete', {
-							method: 'POST',
-							body: JSON.stringify({ id: Number(row.dataset.rfidClientId) })
-						});
-						message.textContent = result.message;
-						await loadRfidPanel();
-					} catch (error) {
-						message.textContent = `Could not remove card: ${error.message}`;
-					} finally {
-						button.disabled = false;
-					}
-				});
-			});
-		}
-
-		if (!rfidData.scans.length) {
-			scansBody.innerHTML = '<tr><td class="admin-empty" colspan="5">No RFID scans have been logged yet.</td></tr>';
-		} else {
-			scansBody.innerHTML = rfidData.scans.map((scan) => {
-				const scanned = new Date(scan.scanned_at.replace(' ', 'T'));
-				const scannedLabel = Number.isNaN(scanned.getTime()) ? scan.scanned_at : scanned.toLocaleString();
-				const recognized = scan.result === 'recognized';
-				return `<tr>
-					<td><span class="rfid-uid-code">${escapeHtml(scan.card_uid)}</span></td>
-					<td>${scan.client_name ? `<strong>${escapeHtml(scan.client_name)}</strong>` : '—'}</td>
-					<td><span class="admin-tag ${recognized ? 'recognized' : 'unknown'}">${recognized ? 'Recognized' : 'Unknown'}</span></td>
-					<td>${escapeHtml(scannedLabel)}</td>
-					<td>${recognized ? '—' : `<button class="admin-secondary-button rfid-fill-uid" type="button" data-uid="${escapeHtml(scan.card_uid)}">Register UID</button>`}</td>
-				</tr>`;
-			}).join('');
-
-			scansBody.querySelectorAll('.rfid-fill-uid').forEach((button) => {
-				button.addEventListener('click', () => {
-					const uidInput = document.querySelector('#admin-rfid-card-uid');
-					const nameInput = document.querySelector('#admin-rfid-client-name');
-					uidInput.value = button.dataset.uid;
+		clientsBody.querySelectorAll('.rfid-name-save').forEach((button) => {
+			button.addEventListener('click', async () => {
+				const row = button.closest('tr');
+				const nameInput = row.querySelector('.rfid-client-name-input');
+				const nameVal = nameInput.value.trim();
+				const message = document.querySelector('#admin-rfid-message');
+				if (!nameVal) {
+					if (message) message.textContent = 'Enter a valid client name.';
 					nameInput.focus();
-				});
+					return;
+				}
+				await runRfidClientAction(
+					row,
+					button,
+					(clientId) => request('admin/rfid/clients/name', {
+						method: 'POST',
+						body: JSON.stringify({ id: clientId, name: nameVal })
+					}),
+					(result) => `${result.message} (${result.name})`,
+					'Could not rename client'
+				);
 			});
-		}
+		});
+
+		clientsBody.querySelectorAll('.rfid-points-save').forEach((button) => {
+			button.addEventListener('click', async () => {
+				const row = button.closest('tr');
+				const pointsInput = row.querySelector('.rfid-client-points');
+				const pointsVal = Number(pointsInput.value);
+				const message = document.querySelector('#admin-rfid-message');
+				if (pointsInput.value.trim() === '' || !Number.isInteger(pointsVal) || pointsVal < 0 || pointsVal > 1000000) {
+					if (message) message.textContent = 'Enter a valid non-negative loyalty points balance.';
+					pointsInput.focus();
+					return;
+				}
+				await runRfidClientAction(
+					row,
+					button,
+					(clientId) => request('admin/rfid/clients/points', {
+						method: 'POST',
+						body: JSON.stringify({ id: clientId, loyalty_points: pointsVal })
+					}),
+					(result) => `${result.message} (${result.loyalty_points} pts)`,
+					'Could not update points'
+				);
+			});
+		});
+
+		clientsBody.querySelectorAll('.rfid-points-redeem').forEach((button) => {
+			button.addEventListener('click', async () => {
+				const currentPts = Number(button.dataset.points || 0);
+				if (currentPts < 250 || !window.confirm('Redeem 250 loyalty points for 10% off?')) return;
+				const row = button.closest('tr');
+				await runRfidClientAction(
+					row,
+					button,
+					(clientId) => request('admin/rfid/clients/points', {
+						method: 'POST',
+						body: JSON.stringify({ id: clientId, loyalty_points: currentPts - 250 })
+					}),
+					(result) => `250 points redeemed! Remaining: ${result.loyalty_points} pts.`,
+					'Could not redeem points'
+				);
+			});
+		});
+
+		clientsBody.querySelectorAll('.rfid-client-toggle').forEach((button) => {
+			button.addEventListener('click', async () => {
+				const row = button.closest('tr');
+				await runRfidClientAction(
+					row,
+					button,
+					(clientId) => request('admin/rfid/clients/status', {
+						method: 'POST',
+						body: JSON.stringify({ id: clientId, is_active: button.dataset.nextActive === '1' })
+					}),
+					(result) => result.message,
+					'Could not update card status'
+				);
+			});
+		});
+
+		clientsBody.querySelectorAll('.rfid-client-delete').forEach((button) => {
+			button.addEventListener('click', async () => {
+				if (!window.confirm('Remove this registered RFID client card?')) return;
+				const row = button.closest('tr');
+				await runRfidClientAction(
+					row,
+					button,
+					(clientId) => request('admin/rfid/clients/delete', {
+						method: 'POST',
+						body: JSON.stringify({ id: clientId })
+					}),
+					(result) => result.message,
+					'Could not remove card'
+				);
+			});
+		});
 	}
 
-	async function loadRfidPanel() {
-		if (mustChangePassword || rfidPollInFlight) return;
+	async function loadRfidPanel(force = false) {
+		if (mustChangePassword) return;
+		if (!force && rfidPollInFlight) return;
 		rfidPollInFlight = true;
+		const myEpoch = rfidDataEpoch;
 		try {
 			const rfidData = await request('admin/rfid');
-			renderRfidPanel(rfidData);
+			if (!force && myEpoch !== rfidDataEpoch) return;
+			renderRfidPanel(rfidData, force);
 		} catch (error) {
 			const message = document.querySelector('#admin-rfid-message');
 			if (message) message.textContent = `Could not refresh RFID data: ${error.message}`;
@@ -1554,7 +1614,7 @@
 	document.querySelectorAll('[data-admin-goto]').forEach((button) => {
 		button.addEventListener('click', () => setAdminTab(button.dataset.adminGoto));
 	});
-	document.querySelector('#admin-rfid-refresh')?.addEventListener('click', loadRfidPanel);
+	document.querySelector('#admin-rfid-refresh')?.addEventListener('click', () => loadRfidPanel(true));
 	document.querySelector('#admin-rfid-use-latest')?.addEventListener('click', () => {
 		if (!latestScannedUid) return;
 		document.querySelector('#admin-rfid-card-uid').value = latestScannedUid;
@@ -1566,6 +1626,7 @@
 		const formData = new FormData(form);
 		const button = document.querySelector('#admin-rfid-register-button');
 		const message = document.querySelector('#admin-rfid-message');
+		rfidDataEpoch += 1;
 		button.disabled = true;
 		message.textContent = 'Registering RFID card…';
 		try {
@@ -1578,8 +1639,9 @@
 				})
 			});
 			form.reset();
+			lastRfidClientsSignature = '';
 			message.textContent = `${result.message} (${result.client.name} · ${result.client.rfid_uid} · ${result.client.loyalty_points} pts)`;
-			await loadRfidPanel();
+			await loadRfidPanel(true);
 		} catch (error) {
 			message.textContent = `Registration failed: ${error.message}`;
 		} finally {
@@ -1698,6 +1760,10 @@
 		clearInterval(bookingsPollTimer);
 		bookingsPollTimer = null;
 		lastBookingsSignature = '';
+		lastRfidClientsSignature = '';
+		lastRfidScansSignature = '';
+		rfidEditInProgress = false;
+		rfidSavingIds.clear();
 		clearInterval(clockTimer);
 		clockTimer = null;
 	});
