@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS service_stylists (
 CREATE TABLE IF NOT EXISTS bookings (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   client_name VARCHAR(120) NOT NULL,
+  client_email VARCHAR(190) NOT NULL DEFAULT '',
+  client_account_id BIGINT UNSIGNED NULL,
   service_id BIGINT UNSIGNED NOT NULL,
   stylist_id BIGINT UNSIGNED NOT NULL,
   appointment_at DATETIME NOT NULL,
@@ -56,14 +58,51 @@ CREATE TABLE IF NOT EXISTS bookings (
   payment_status ENUM('unpaid', 'paid') NOT NULL DEFAULT 'unpaid',
   payment_method ENUM('cash', 'gcash') NOT NULL DEFAULT 'cash',
   reward_requested TINYINT(1) NOT NULL DEFAULT 0,
+  status_note VARCHAR(300) NOT NULL DEFAULT '',
+  cancelled_by ENUM('admin', 'client') NULL,
+  approved_at DATETIME NULL,
+  cancelled_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_bookings_created (created_at, id),
   KEY idx_bookings_appointment (appointment_at, status),
   KEY idx_bookings_income (payment_status, appointment_at),
+  KEY idx_bookings_client_email (client_email),
+  KEY idx_bookings_slot_lookup (stylist_id, appointment_at, status),
   CONSTRAINT fk_bookings_service FOREIGN KEY (service_id) REFERENCES services (id),
   CONSTRAINT fk_bookings_stylist FOREIGN KEY (stylist_id) REFERENCES stylists (id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS booking_slots (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  slot_date DATE NOT NULL,
+  slot_time VARCHAR(16) NOT NULL,
+  stylist_id BIGINT UNSIGNED NOT NULL,
+  capacity INT UNSIGNED NOT NULL DEFAULT 1,
+  is_extra TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_booking_slots (slot_date, slot_time, stylist_id),
+  CONSTRAINT fk_booking_slots_stylist FOREIGN KEY (stylist_id) REFERENCES stylists (id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS booking_notifications (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  booking_id BIGINT UNSIGNED NOT NULL,
+  recipient_email VARCHAR(190) NOT NULL,
+  event_type VARCHAR(40) NOT NULL,
+  subject VARCHAR(255) NOT NULL,
+  message_body TEXT NOT NULL,
+  delivery_status VARCHAR(30) NOT NULL DEFAULT 'pending',
+  error_message VARCHAR(500) NOT NULL DEFAULT '',
+  is_read TINYINT(1) NOT NULL DEFAULT 0,
+  sent_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_booking_notifications_booking (booking_id, created_at),
+  CONSTRAINT fk_booking_notifications_booking FOREIGN KEY (booking_id) REFERENCES bookings (id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS products (

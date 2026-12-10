@@ -101,6 +101,159 @@ function ensureBookingPaymentMethodColumn(PDO $pdo): void
     }
 }
 
+function ensureBookingExtrasSchema(PDO $pdo): void
+{
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    ensureBookingPaymentMethodColumn($pdo);
+    $columns = [
+        'client_email' => "ALTER TABLE bookings ADD COLUMN client_email VARCHAR(190) NOT NULL DEFAULT '' AFTER client_name",
+        'client_account_id' => "ALTER TABLE bookings ADD COLUMN client_account_id BIGINT UNSIGNED NULL AFTER client_email",
+        'status_note' => "ALTER TABLE bookings ADD COLUMN status_note VARCHAR(300) NOT NULL DEFAULT '' AFTER reward_requested",
+        'cancelled_by' => "ALTER TABLE bookings ADD COLUMN cancelled_by ENUM('admin', 'client') NULL AFTER status_note",
+        'approved_at' => "ALTER TABLE bookings ADD COLUMN approved_at DATETIME NULL AFTER cancelled_by",
+        'cancelled_at' => "ALTER TABLE bookings ADD COLUMN cancelled_at DATETIME NULL AFTER approved_at",
+    ];
+    foreach ($columns as $col => $ddl) {
+        $exists = $pdo->query("SHOW COLUMNS FROM bookings LIKE '{$col}'")->fetch();
+        if (!$exists) {
+            $pdo->exec($ddl);
+        }
+    }
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS booking_slots (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            slot_date DATE NOT NULL,
+            slot_time VARCHAR(16) NOT NULL,
+            stylist_id BIGINT UNSIGNED NOT NULL,
+            capacity INT UNSIGNED NOT NULL DEFAULT 1,
+            is_extra TINYINT(1) NOT NULL DEFAULT 0,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_booking_slots (slot_date, slot_time, stylist_id),
+            CONSTRAINT fk_booking_slots_stylist FOREIGN KEY (stylist_id) REFERENCES stylists (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS booking_notifications (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            booking_id BIGINT UNSIGNED NOT NULL,
+            recipient_email VARCHAR(190) NOT NULL,
+            event_type VARCHAR(40) NOT NULL,
+            subject VARCHAR(255) NOT NULL,
+            message_body TEXT NOT NULL,
+            delivery_status VARCHAR(30) NOT NULL DEFAULT 'pending',
+            error_message VARCHAR(500) NOT NULL DEFAULT '',
+            is_read TINYINT(1) NOT NULL DEFAULT 0,
+            sent_at DATETIME NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_booking_notifications_booking (booking_id, created_at),
+            CONSTRAINT fk_booking_notifications_booking FOREIGN KEY (booking_id) REFERENCES bookings (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+    $isReadCol = $pdo->query("SHOW COLUMNS FROM booking_notifications LIKE 'is_read'")->fetch();
+    if (!$isReadCol) {
+        $pdo->exec("ALTER TABLE booking_notifications ADD COLUMN is_read TINYINT(1) NOT NULL DEFAULT 0 AFTER error_message");
+    }
+}
+
+function defaultAppointmentTimes(): array
+{
+    return ['10:00 AM', '11:30 AM', '1:00 PM', '2:30 PM', '4:00 PM'];
+}
+
+function normalizeTimeLabel(string $rawTime): ?array
+{
+    $clean = preg_replace('/\s+/', ' ', strtoupper(trim($rawTime)));
+    $dt = DateTimeImmutable::createFromFormat('!g:i A', $clean);
+    if (!$dt || $dt->format('g:i A') !== $clean) {
+        return null;
+    }
+    return ['label' => $dt->format('g:i A'), 'sql' => $dt->format('H:i:s'), 'minutes' => ((int) $dt->format('G')) * 60 + (int) $dt->format('i')];
+}
+
+function computeStylistSlots(PDO $pdo, string $dateStr, int $stylistId, bool $includeBookings = false): array
+{
+    $defaults = defaultAppointmentTimes();
+    $slotMap = [];
+    foreach ($defaults as $t) {
+        $parsed = normalizeTimeLabel($t);
+        $slotMap[$t] = [
+            'time' => $t,
+            'sql' => $parsed['sql'],
+            'minutes' => $parsed['minutes'],
+            'capacity' => 1,
+            'is_extra' => false,
+            'is_default' => true,
+        ];
+    }
+    $customStmt = $pdo->prepare('SELECT slot_time, capacity, is_extra FROM booking_slots WHERE slot_date = ? AND stylist_id = ?');
+    $customStmt->execute([$dateStr, $stylistId]);
+    foreach ($customStmt->fetchAll() as $row) {
+        $parsed = normalizeTimeLabel((string) $row['slot_time']);
+        if (!$parsed) {
+            continue;
+        }
+        $t = $parsed['label'];
+        $cap = (int) $row['capacity'];
+        $isDefault = in_array($t, $defaults, true);
+        $slotMap[$t] = [
+            'time' => $t,
+            'sql' => $parsed['sql'],
+            'minutes' => $parsed['minutes'],
+            'capacity' => $cap,
+            'is_extra' => ((bool) $row['is_extra']) || !$isDefault || $cap > 1,
+            'is_default' => $isDefault,
+        ];
+    }
+    usort($slotMap, static fn (array $a, array $b): int => $a['minutes'] <=> $b['minutes']);
+
+    $bookingsStmt = $pdo->prepare(
+        "SELECT b.id, b.client_name, b.client_email, b.status, b.appointment_at, s.name AS service_name
+         FROM bookings b
+         JOIN services s ON s.id = b.service_id
+         WHERE b.stylist_id = ? AND DATE(b.appointment_at) = ? AND b.status <> 'cancelled'
+         ORDER BY b.id ASC"
+    );
+    $bookingsStmt->execute([$stylistId, $dateStr]);
+    $byTime = [];
+    foreach ($bookingsStmt->fetchAll() as $b) {
+        $timePart = substr((string) $b['appointment_at'], 11, 8);
+        $byTime[$timePart][] = [
+            'id' => (int) $b['id'],
+            'client_name' => $b['client_name'],
+            'client_email' => $b['client_email'],
+            'status' => $b['status'],
+            'service_name' => $b['service_name'],
+        ];
+    }
+
+    $result = [];
+    foreach ($slotMap as $entry) {
+        $matched = $byTime[$entry['sql']] ?? [];
+        $booked = count($matched);
+        $cap = $entry['capacity'];
+        $row = [
+            'time' => $entry['time'],
+            'capacity' => $cap,
+            'booked' => $booked,
+            'remaining' => max(0, $cap - $booked),
+            'is_full' => $booked >= $cap,
+            'is_extra' => $entry['is_extra'],
+        ];
+        if ($includeBookings) {
+            $row['bookings'] = $matched;
+        }
+        $result[] = $row;
+    }
+    return $result;
+}
+
 function ensureGalleryTable(PDO $pdo): void
 {
     static $checked = false;
@@ -380,22 +533,73 @@ try {
         respond(200, ['stylists' => $stylists]);
     }
 
+    if ($route === 'slots/availability' && in_array($method, ['GET', 'POST'], true)) {
+        ensureBookingExtrasSchema($pdo);
+        $data = $method === 'POST' ? requestData() : $_GET;
+        $dateStr = trim((string) ($data['date'] ?? date('Y-m-d')));
+        $stylistSlug = trim((string) ($data['stylist'] ?? ''));
+        $dateObj = DateTimeImmutable::createFromFormat('!Y-m-d', $dateStr);
+        if (!$dateObj || $dateObj->format('Y-m-d') !== $dateStr) {
+            respond(422, ['error' => 'Choose a valid date.']);
+        }
+        if ($stylistSlug === '') {
+            $slots = array_map(static fn (string $t): array => [
+                'time' => $t, 'capacity' => 1, 'booked' => 0, 'remaining' => 1, 'is_full' => false, 'is_extra' => false,
+            ], defaultAppointmentTimes());
+            respond(200, ['date' => $dateStr, 'stylist' => '', 'slots' => $slots, 'all_full' => false]);
+        }
+        $stStmt = $pdo->prepare('SELECT id FROM stylists WHERE slug = ? AND is_active = 1');
+        $stStmt->execute([$stylistSlug]);
+        $stylistId = $stStmt->fetchColumn();
+        if (!$stylistId) {
+            respond(404, ['error' => 'Stylist not found.']);
+        }
+        $slots = computeStylistSlots($pdo, $dateStr, (int) $stylistId, false);
+        $allFull = count($slots) > 0 && count(array_filter($slots, static fn (array $s): bool => !$s['is_full'])) === 0;
+        respond(200, ['date' => $dateStr, 'stylist' => $stylistSlug, 'slots' => $slots, 'all_full' => $allFull]);
+    }
+
     if ($route === 'bookings' && $method === 'POST') {
-        ensureBookingPaymentMethodColumn($pdo);
+        ensureBookingExtrasSchema($pdo);
         $data = requestData();
         $name = trim((string) ($data['client_name'] ?? ''));
+        $clientEmail = strtolower(trim((string) ($data['client_email'] ?? '')));
+        $clientAccountId = null;
+        if (!empty($_SESSION['client_account_id'])) {
+            $acctStmt = $pdo->prepare('SELECT id, email FROM client_accounts WHERE id = ? AND is_active = 1');
+            $acctStmt->execute([(int) $_SESSION['client_account_id']]);
+            $acctRow = $acctStmt->fetch();
+            if ($acctRow) {
+                $clientAccountId = (int) $acctRow['id'];
+                if ($clientEmail === '') {
+                    $clientEmail = strtolower((string) $acctRow['email']);
+                }
+            }
+        }
+        if ($clientEmail !== '' && $clientAccountId === null) {
+            $acctLookup = $pdo->prepare('SELECT id FROM client_accounts WHERE LOWER(email) = ? AND is_active = 1 LIMIT 1');
+            $acctLookup->execute([$clientEmail]);
+            $foundAcct = $acctLookup->fetchColumn();
+            if ($foundAcct) {
+                $clientAccountId = (int) $foundAcct;
+            }
+        }
         $serviceSlug = $data['service'] ?? null;
         $stylistSlug = $data['stylist'] ?? null;
         $paymentMethod = strtolower(trim((string) ($data['payment_method'] ?? 'cash')));
         $appointmentAt = dateTimeFromInput($data['appointment_date'] ?? null, $data['appointment_time'] ?? null);
+        $normTime = normalizeTimeLabel((string) ($data['appointment_time'] ?? ''));
         if ($name === '' || !preg_match('~^.{1,120}$~us', $name) || !is_string($serviceSlug) || !is_string($stylistSlug)) {
             respond(422, ['error' => 'Enter your name and choose a service and stylist.']);
+        }
+        if ($clientEmail === '' || strlen($clientEmail) > 190 || !filter_var($clientEmail, FILTER_VALIDATE_EMAIL)) {
+            respond(422, ['error' => 'Enter your official email address so we can send approval and payment notifications.']);
         }
         if (!in_array($paymentMethod, ['cash', 'gcash'], true)) {
             respond(422, ['error' => 'Choose a valid payment method (Cash or GCash).']);
         }
         $serviceQuery = $pdo->prepare(
-            'SELECT s.id, s.price FROM services s
+            'SELECT s.id, s.price, st.id AS stylist_id FROM services s
              JOIN service_stylists ss ON ss.service_id = s.id
              JOIN stylists st ON st.id = ss.stylist_id
              WHERE s.slug = ? AND s.is_active = 1 AND st.slug = ? AND st.is_active = 1'
@@ -405,23 +609,46 @@ try {
         if (!$service) {
             respond(422, ['error' => 'That service and stylist combination is not available. Refresh the page and try again.']);
         }
+
+        $dateStr = (string) $data['appointment_date'];
+        $stylistId = (int) $service['stylist_id'];
+        $normLabel = $normTime ? $normTime['label'] : '';
+        $capStmt = $pdo->prepare('SELECT capacity FROM booking_slots WHERE slot_date = ? AND stylist_id = ? AND slot_time = ?');
+        $capStmt->execute([$dateStr, $stylistId, $normLabel]);
+        $capRow = $capStmt->fetchColumn();
+        if ($capRow === false) {
+            if (!in_array($normLabel, defaultAppointmentTimes(), true)) {
+                respond(422, ['error' => 'That time slot is not available.']);
+            }
+            $slotCapacity = 1;
+        } else {
+            $slotCapacity = (int) $capRow;
+        }
+        $bookedStmt = $pdo->prepare("SELECT COUNT(*) FROM bookings WHERE stylist_id = ? AND appointment_at = ? AND status <> 'cancelled'");
+        $bookedStmt->execute([$stylistId, $appointmentAt]);
+        if ((int) $bookedStmt->fetchColumn() >= $slotCapacity) {
+            respond(409, ['error' => 'This time slot is full for the selected stylist. Please choose another time or date.']);
+        }
+
         $insert = $pdo->prepare(
-            'INSERT INTO bookings (client_name, service_id, stylist_id, appointment_at, quoted_amount, payment_method, reward_requested)
-             SELECT ?, ?, st.id, ?, ?, ?, ?
-             FROM stylists st WHERE st.slug = ?'
+            'INSERT INTO bookings (client_name, client_email, client_account_id, service_id, stylist_id, appointment_at, quoted_amount, payment_method, reward_requested)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $insert->execute([
             $name,
+            $clientEmail,
+            $clientAccountId,
             $service['id'],
+            $stylistId,
             $appointmentAt,
             $service['price'],
             $paymentMethod,
             !empty($data['reward_requested']) ? 1 : 0,
-            $stylistSlug,
         ]);
         respond(201, [
             'message' => 'Your appointment request was sent to the salon.',
             'booking_id' => (int) $pdo->lastInsertId(),
+            'client_email' => $clientEmail,
             'status' => 'pending',
             'payment_method' => $paymentMethod,
         ]);
@@ -552,22 +779,27 @@ try {
 
     if ($route === 'admin/bookings' && $method === 'GET') {
         requireAdmin();
-        ensureBookingPaymentMethodColumn($pdo);
+        ensureBookingExtrasSchema($pdo);
         $bookings = $pdo->query(
-            'SELECT b.id, b.client_name, s.name AS service_name, st.name AS stylist_name,
+            'SELECT b.id, b.client_name, b.client_email, s.name AS service_name, st.name AS stylist_name,
                     b.appointment_at, b.quoted_amount, b.paid_amount, b.status,
-                    b.payment_status, b.payment_method, b.reward_requested, b.created_at
+                    b.payment_status, b.payment_method, b.reward_requested,
+                    b.status_note, b.cancelled_by, b.approved_at, b.cancelled_at, b.created_at
              FROM bookings b
              JOIN services s ON s.id = b.service_id
              JOIN stylists st ON st.id = b.stylist_id
              ORDER BY b.created_at DESC, b.id DESC
              LIMIT 100'
         )->fetchAll();
+        $notifStmt = $pdo->prepare('SELECT event_type, delivery_status, error_message, sent_at, created_at FROM booking_notifications WHERE booking_id = ? ORDER BY created_at DESC, id DESC LIMIT 1');
         foreach ($bookings as &$booking) {
             $booking['id'] = (int) $booking['id'];
             $booking['quoted_amount'] = (float) $booking['quoted_amount'];
             $booking['paid_amount'] = $booking['paid_amount'] === null ? null : (float) $booking['paid_amount'];
             $booking['reward_requested'] = (bool) $booking['reward_requested'];
+            $notifStmt->execute([$booking['id']]);
+            $lastNotif = $notifStmt->fetch();
+            $booking['last_notification'] = $lastNotif ?: null;
         }
         unset($booking);
         respond(200, ['bookings' => $bookings]);
@@ -576,14 +808,22 @@ try {
     if ($route === 'admin/bookings/update' && $method === 'POST') {
         requireAdmin();
         requireCsrf();
+        ensureBookingExtrasSchema($pdo);
         $data = requestData();
         $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
         $status = $data['status'] ?? null;
         $paymentStatus = $data['payment_status'] ?? null;
         $amount = $data['paid_amount'] ?? null;
+        $hasNote = array_key_exists('status_note', $data);
+        $statusNote = mb_substr(trim((string) ($data['status_note'] ?? '')), 0, 300, 'UTF-8');
+        $hasEmail = array_key_exists('client_email', $data);
+        $clientEmail = strtolower(trim((string) ($data['client_email'] ?? '')));
         if (!$id || !in_array($status, ['pending', 'confirmed', 'completed', 'cancelled'], true)
             || !in_array($paymentStatus, ['unpaid', 'paid'], true)) {
             respond(422, ['error' => 'Booking update is invalid.']);
+        }
+        if ($hasEmail && $clientEmail !== '' && (strlen($clientEmail) > 190 || !filter_var($clientEmail, FILTER_VALIDATE_EMAIL))) {
+            respond(422, ['error' => 'Enter a valid client email address.']);
         }
         if ($paymentStatus === 'paid') {
             if (!is_numeric($amount) || (float) $amount < 0 || (float) $amount > 10000000) {
@@ -593,21 +833,183 @@ try {
         } else {
             $paidAmount = null;
         }
-        $update = $pdo->prepare(
-            'UPDATE bookings
-             SET status = ?, payment_status = ?, paid_amount = ?,
-                 paid_at = CASE WHEN ? = \'paid\' THEN COALESCE(paid_at, NOW()) ELSE NULL END
-             WHERE id = ?'
-        );
-        $update->execute([$status, $paymentStatus, $paidAmount, $paymentStatus, $id]);
-        if ($update->rowCount() === 0) {
-            $exists = $pdo->prepare('SELECT id FROM bookings WHERE id = ?');
-            $exists->execute([$id]);
-            if (!$exists->fetch()) {
-                respond(404, ['error' => 'Booking not found.']);
-            }
+        $prevStmt = $pdo->prepare('SELECT status, payment_status, client_email, status_note FROM bookings WHERE id = ?');
+        $prevStmt->execute([$id]);
+        $prev = $prevStmt->fetch();
+        if (!$prev) {
+            respond(404, ['error' => 'Booking not found.']);
         }
-        respond(200, ['message' => 'Booking updated.']);
+        $effectiveNote = $hasNote ? $statusNote : (string) $prev['status_note'];
+        $effectiveEmail = ($hasEmail && $clientEmail !== '') ? $clientEmail : (string) $prev['client_email'];
+        $update = $pdo->prepare(
+            "UPDATE bookings
+             SET status = ?, payment_status = ?, paid_amount = ?,
+                 paid_at = CASE WHEN ? = 'paid' THEN COALESCE(paid_at, NOW()) ELSE NULL END,
+                 status_note = ?,
+                 client_email = ?,
+                 approved_at = CASE WHEN ? = 'confirmed' THEN COALESCE(approved_at, NOW()) ELSE approved_at END,
+                 cancelled_by = CASE WHEN ? = 'cancelled' THEN COALESCE(cancelled_by, 'admin') ELSE NULL END,
+                 cancelled_at = CASE WHEN ? = 'cancelled' THEN COALESCE(cancelled_at, NOW()) ELSE NULL END
+             WHERE id = ?"
+        );
+        $update->execute([$status, $paymentStatus, $paidAmount, $paymentStatus, $effectiveNote, $effectiveEmail, $status, $status, $status, $id]);
+        respond(200, [
+            'message' => 'Booking updated.',
+            'booking_id' => $id,
+            'status' => $status,
+            'payment_status' => $paymentStatus,
+            'client_email' => $effectiveEmail,
+            'status_changed' => $prev['status'] !== $status,
+            'payment_changed' => $prev['payment_status'] !== $paymentStatus,
+        ]);
+    }
+
+    if ($route === 'admin/bookings/notify' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        ensureBookingExtrasSchema($pdo);
+        $data = requestData();
+        $id = filter_var($data['booking_id'] ?? null, FILTER_VALIDATE_INT);
+        $eventType = trim((string) ($data['event_type'] ?? ''));
+        $note = mb_substr(trim((string) ($data['note'] ?? '')), 0, 300, 'UTF-8');
+        $allowedEvents = ['pending', 'approved', 'completed', 'cancelled_by_admin', 'payment_paid', 'payment_reminder', 'custom_update'];
+        if (!$id || !in_array($eventType, $allowedEvents, true)) {
+            respond(422, ['error' => 'Invalid booking notification request.']);
+        }
+        $stmt = $pdo->prepare(
+            'SELECT b.id, b.client_name, b.client_email, b.appointment_at, b.quoted_amount, b.paid_amount,
+                    b.status, b.payment_status, b.payment_method, b.status_note, s.name AS service_name, st.name AS stylist_name
+             FROM bookings b
+             JOIN services s ON s.id = b.service_id
+             JOIN stylists st ON st.id = b.stylist_id
+             WHERE b.id = ?'
+        );
+        $stmt->execute([$id]);
+        $bk = $stmt->fetch();
+        if (!$bk) {
+            respond(404, ['error' => 'Booking not found.']);
+        }
+        $effectiveNote = $note !== '' ? $note : (string) $bk['status_note'];
+        $amt = '₱' . number_format((float) ($bk['paid_amount'] ?? $bk['quoted_amount']), 2);
+        $subject = "Jen's Salon · Booking #{$id} (" . str_replace('_', ' ', $eventType) . ')';
+        $body = "Hi {$bk['client_name']}, booking #{$id} ({$bk['service_name']} with {$bk['stylist_name']} on {$bk['appointment_at']}) status: " . strtoupper($bk['status']) . " · Payment: " . strtoupper($bk['payment_status']) . " ({$amt}).";
+        if ($effectiveNote !== '') {
+            $body .= " Note: {$effectiveNote}";
+        }
+        $ins = $pdo->prepare(
+            "INSERT INTO booking_notifications (booking_id, recipient_email, event_type, subject, message_body, delivery_status, is_read)
+             VALUES (?, ?, ?, ?, ?, 'pending', 0)"
+        );
+        $ins->execute([$id, strtolower(trim((string) $bk['client_email'])), $eventType, $subject, $body]);
+        respond(201, [
+            'notification_id' => (int) $pdo->lastInsertId(),
+            'booking_id' => $id,
+            'recipient_email' => strtolower(trim((string) $bk['client_email'])),
+            'event_type' => $eventType,
+            'subject' => $subject,
+            'message' => 'Client portal notification saved.',
+        ]);
+    }
+
+    if ($route === 'admin/slots' && in_array($method, ['GET', 'POST'], true)) {
+        requireAdmin();
+        ensureBookingExtrasSchema($pdo);
+        $data = $method === 'POST' ? requestData() : $_GET;
+        $dateStr = trim((string) ($data['date'] ?? date('Y-m-d')));
+        $dateObj = DateTimeImmutable::createFromFormat('!Y-m-d', $dateStr);
+        if (!$dateObj || $dateObj->format('Y-m-d') !== $dateStr) {
+            respond(422, ['error' => 'Choose a valid date.']);
+        }
+        $stylists = $pdo->query('SELECT id, slug, name, role FROM stylists WHERE is_active = 1 ORDER BY sort_order, name')->fetchAll();
+        $out = [];
+        foreach ($stylists as $st) {
+            $out[] = [
+                'slug' => $st['slug'],
+                'name' => $st['name'],
+                'role' => $st['role'],
+                'slots' => computeStylistSlots($pdo, $dateStr, (int) $st['id'], true),
+            ];
+        }
+        respond(200, ['date' => $dateStr, 'stylists' => $out]);
+    }
+
+    if ($route === 'admin/slots/add' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        ensureBookingExtrasSchema($pdo);
+        $data = requestData();
+        $dateStr = trim((string) ($data['date'] ?? ''));
+        $stylistSlug = trim((string) ($data['stylist'] ?? ''));
+        $parsedTime = normalizeTimeLabel((string) ($data['time'] ?? ''));
+        $addCap = filter_var($data['add_capacity'] ?? 1, FILTER_VALIDATE_INT);
+        $dateObj = DateTimeImmutable::createFromFormat('!Y-m-d', $dateStr);
+        if (!$dateObj || $dateObj->format('Y-m-d') !== $dateStr || $dateStr < date('Y-m-d')) {
+            respond(422, ['error' => 'Slot date must be today or later.']);
+        }
+        if (!$parsedTime) {
+            respond(422, ['error' => 'Enter time in 12-hour format like 5:30 PM.']);
+        }
+        if ($addCap === false || $addCap < 1 || $addCap > 20) {
+            respond(422, ['error' => 'Extra slot count must be between 1 and 20.']);
+        }
+        $stStmt = $pdo->prepare('SELECT id FROM stylists WHERE slug = ? AND is_active = 1');
+        $stStmt->execute([$stylistSlug]);
+        $stylistId = $stStmt->fetchColumn();
+        if (!$stylistId) {
+            respond(404, ['error' => 'Choose a valid stylist.']);
+        }
+        $normLabel = $parsedTime['label'];
+        $baseCap = in_array($normLabel, defaultAppointmentTimes(), true) ? 1 : 0;
+        $upsert = $pdo->prepare(
+            'INSERT INTO booking_slots (slot_date, slot_time, stylist_id, capacity, is_extra)
+             VALUES (?, ?, ?, ?, 1)
+             ON DUPLICATE KEY UPDATE capacity = LEAST(50, capacity + VALUES(capacity)), is_extra = 1'
+        );
+        $initCap = min(50, $baseCap + $addCap);
+        $upsert->execute([$dateStr, $normLabel, (int) $stylistId, $initCap]);
+        $capRead = $pdo->prepare('SELECT capacity FROM booking_slots WHERE slot_date = ? AND slot_time = ? AND stylist_id = ?');
+        $capRead->execute([$dateStr, $normLabel, (int) $stylistId]);
+        $newCap = (int) $capRead->fetchColumn();
+        respond(200, [
+            'message' => "Extra slot added ({$normLabel}, capacity {$newCap}).",
+            'slot' => ['date' => $dateStr, 'stylist' => $stylistSlug, 'time' => $normLabel, 'capacity' => $newCap, 'is_extra' => true],
+        ]);
+    }
+
+    if ($route === 'admin/slots/capacity' && $method === 'POST') {
+        requireAdmin();
+        requireCsrf();
+        ensureBookingExtrasSchema($pdo);
+        $data = requestData();
+        $dateStr = trim((string) ($data['date'] ?? ''));
+        $stylistSlug = trim((string) ($data['stylist'] ?? ''));
+        $parsedTime = normalizeTimeLabel((string) ($data['time'] ?? ''));
+        $cap = filter_var($data['capacity'] ?? null, FILTER_VALIDATE_INT);
+        $dateObj = DateTimeImmutable::createFromFormat('!Y-m-d', $dateStr);
+        if (!$dateObj || $dateObj->format('Y-m-d') !== $dateStr) {
+            respond(422, ['error' => 'Choose a valid date.']);
+        }
+        if (!$parsedTime) {
+            respond(422, ['error' => 'Enter a valid time slot.']);
+        }
+        if ($cap === false || $cap < 0 || $cap > 50) {
+            respond(422, ['error' => 'Capacity must be between 0 and 50.']);
+        }
+        $stStmt = $pdo->prepare('SELECT id FROM stylists WHERE slug = ? AND is_active = 1');
+        $stStmt->execute([$stylistSlug]);
+        $stylistId = $stStmt->fetchColumn();
+        if (!$stylistId) {
+            respond(404, ['error' => 'Choose a valid stylist.']);
+        }
+        $normLabel = $parsedTime['label'];
+        $isExtra = ($cap > 1 || !in_array($normLabel, defaultAppointmentTimes(), true)) ? 1 : 0;
+        $upsert = $pdo->prepare(
+            'INSERT INTO booking_slots (slot_date, slot_time, stylist_id, capacity, is_extra)
+             VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE capacity = VALUES(capacity), is_extra = VALUES(is_extra)'
+        );
+        $upsert->execute([$dateStr, $normLabel, (int) $stylistId, $cap, $isExtra]);
+        respond(200, ['message' => 'Slot capacity updated.', 'capacity' => $cap]);
     }
 
     if ($route === 'admin/products' && $method === 'GET') {
@@ -1394,16 +1796,175 @@ try {
         respond(200, ['authenticated' => false, 'account' => null]);
     }
 
+    if ($route === 'client/bookings' && $method === 'GET') {
+        ensureClientAccountsTable($pdo);
+        ensureBookingExtrasSchema($pdo);
+        $accountId = (int) ($_SESSION['client_account_id'] ?? 0);
+        if ($accountId <= 0) {
+            respond(401, ['error' => 'Please sign in to view your bookings.']);
+        }
+        $acctStmt = $pdo->prepare('SELECT id, LOWER(email) AS email FROM client_accounts WHERE id = ? AND is_active = 1');
+        $acctStmt->execute([$accountId]);
+        $acct = $acctStmt->fetch();
+        if (!$acct) {
+            respond(401, ['error' => 'Please sign in to view your bookings.']);
+        }
+        $stmt = $pdo->prepare(
+            'SELECT b.id, b.client_name, b.client_email, s.name AS service_name, st.name AS stylist_name,
+                    b.appointment_at, b.quoted_amount, b.paid_amount, b.status, b.payment_status,
+                    b.payment_method, b.status_note, b.cancelled_by, b.approved_at, b.cancelled_at, b.created_at
+             FROM bookings b
+             JOIN services s ON s.id = b.service_id
+             JOIN stylists st ON st.id = b.stylist_id
+             WHERE b.client_account_id = ? OR LOWER(b.client_email) = ?
+             ORDER BY b.created_at DESC, b.id DESC
+             LIMIT 50'
+        );
+        $stmt->execute([$accountId, $acct['email']]);
+        $rows = $stmt->fetchAll();
+        $notifStmt = $pdo->prepare('SELECT id, event_type, subject, delivery_status, sent_at, created_at FROM booking_notifications WHERE booking_id = ? ORDER BY created_at DESC, id DESC LIMIT 5');
+        foreach ($rows as &$row) {
+            $row['id'] = (int) $row['id'];
+            $row['quoted_amount'] = (float) $row['quoted_amount'];
+            $row['paid_amount'] = $row['paid_amount'] === null ? null : (float) $row['paid_amount'];
+            $notifStmt->execute([$row['id']]);
+            $row['notifications'] = $notifStmt->fetchAll();
+        }
+        unset($row);
+        respond(200, ['bookings' => $rows]);
+    }
+
+    if ($route === 'client/bookings/cancel' && $method === 'POST') {
+        ensureClientAccountsTable($pdo);
+        ensureBookingExtrasSchema($pdo);
+        $accountId = (int) ($_SESSION['client_account_id'] ?? 0);
+        if ($accountId <= 0) {
+            respond(401, ['error' => 'Please sign in to manage your bookings.']);
+        }
+        $acctStmt = $pdo->prepare('SELECT id, LOWER(email) AS email FROM client_accounts WHERE id = ? AND is_active = 1');
+        $acctStmt->execute([$accountId]);
+        $acct = $acctStmt->fetch();
+        if (!$acct) {
+            respond(401, ['error' => 'Please sign in to manage your bookings.']);
+        }
+        $data = requestData();
+        $id = filter_var($data['id'] ?? null, FILTER_VALIDATE_INT);
+        $reason = mb_substr(trim((string) ($data['reason'] ?? '')), 0, 300, 'UTF-8');
+        if (!$id) {
+            respond(422, ['error' => 'Choose a valid booking to cancel.']);
+        }
+        $checkStmt = $pdo->prepare('SELECT id, status, status_note FROM bookings WHERE id = ? AND (client_account_id = ? OR LOWER(client_email) = ?)');
+        $checkStmt->execute([$id, $accountId, $acct['email']]);
+        $booking = $checkStmt->fetch();
+        if (!$booking) {
+            respond(404, ['error' => 'Booking not found.']);
+        }
+        if ($booking['status'] === 'completed') {
+            respond(422, ['error' => 'Completed bookings cannot be cancelled.']);
+        }
+        if ($booking['status'] === 'cancelled') {
+            respond(422, ['error' => 'This booking is already cancelled.']);
+        }
+        $nextNote = $reason !== '' ? $reason : (string) $booking['status_note'];
+        $upd = $pdo->prepare("UPDATE bookings SET status = 'cancelled', cancelled_by = 'client', cancelled_at = NOW(), status_note = ? WHERE id = ?");
+        $upd->execute([$nextNote, $id]);
+        respond(200, ['message' => 'Booking cancelled.', 'booking_id' => $id]);
+    }
+
+    if ($route === 'client/notifications' && $method === 'GET') {
+        ensureClientAccountsTable($pdo);
+        ensureBookingExtrasSchema($pdo);
+        $accountId = (int) ($_SESSION['client_account_id'] ?? 0);
+        if ($accountId <= 0) {
+            respond(401, ['error' => 'Please sign in to view your notifications.']);
+        }
+        $acctStmt = $pdo->prepare('SELECT id, LOWER(email) AS email FROM client_accounts WHERE id = ? AND is_active = 1');
+        $acctStmt->execute([$accountId]);
+        $acct = $acctStmt->fetch();
+        if (!$acct) {
+            respond(401, ['error' => 'Please sign in to view your notifications.']);
+        }
+        $stmt = $pdo->prepare(
+            'SELECT bn.id, bn.booking_id, bn.event_type, bn.subject, bn.message_body, bn.delivery_status,
+                    bn.is_read, s.name AS service_name, st.name AS stylist_name, b.appointment_at,
+                    b.status AS booking_status, b.payment_status, bn.sent_at, bn.created_at
+             FROM booking_notifications bn
+             JOIN bookings b ON b.id = bn.booking_id
+             JOIN services s ON s.id = b.service_id
+             JOIN stylists st ON st.id = b.stylist_id
+             WHERE b.client_account_id = ? OR LOWER(bn.recipient_email) = ? OR LOWER(b.client_email) = ?
+             ORDER BY bn.created_at DESC, bn.id DESC
+             LIMIT 25'
+        );
+        $stmt->execute([$accountId, $acct['email'], $acct['email']]);
+        $rows = $stmt->fetchAll();
+        $unread = 0;
+        foreach ($rows as &$row) {
+            $row['id'] = (int) $row['id'];
+            $row['booking_id'] = (int) $row['booking_id'];
+            $row['is_read'] = (bool) $row['is_read'];
+            if (!$row['is_read']) {
+                $unread++;
+            }
+        }
+        unset($row);
+        respond(200, ['notifications' => $rows, 'unread_count' => $unread]);
+    }
+
+    if ($route === 'client/notifications/read' && $method === 'POST') {
+        ensureClientAccountsTable($pdo);
+        ensureBookingExtrasSchema($pdo);
+        $accountId = (int) ($_SESSION['client_account_id'] ?? 0);
+        if ($accountId <= 0) {
+            respond(401, ['error' => 'Please sign in to update notifications.']);
+        }
+        $acctStmt = $pdo->prepare('SELECT id, LOWER(email) AS email FROM client_accounts WHERE id = ? AND is_active = 1');
+        $acctStmt->execute([$accountId]);
+        $acct = $acctStmt->fetch();
+        if (!$acct) {
+            respond(401, ['error' => 'Please sign in to update notifications.']);
+        }
+        $upd = $pdo->prepare(
+            'UPDATE booking_notifications bn
+             JOIN bookings b ON b.id = bn.booking_id
+             SET bn.is_read = 1
+             WHERE bn.is_read = 0 AND (b.client_account_id = ? OR LOWER(bn.recipient_email) = ? OR LOWER(b.client_email) = ?)'
+        );
+        $upd->execute([$accountId, $acct['email'], $acct['email']]);
+        respond(200, ['message' => 'Notifications marked as read.']);
+    }
+
     if ($route === 'admin/client-accounts' && $method === 'GET') {
         requireAdmin();
         ensureClientAccountsTable($pdo);
+        ensureBookingExtrasSchema($pdo);
         $accounts = $pdo->query(
             'SELECT id, full_name, email, is_active, created_at, updated_at
              FROM client_accounts ORDER BY created_at DESC, id DESC'
         )->fetchAll();
+        $bookingStmt = $pdo->prepare(
+            'SELECT b.id, s.name AS service_name, st.name AS stylist_name, b.appointment_at,
+                    b.quoted_amount, b.paid_amount, b.status, b.payment_status, b.payment_method,
+                    b.status_note, b.cancelled_by
+             FROM bookings b
+             JOIN services s ON s.id = b.service_id
+             JOIN stylists st ON st.id = b.stylist_id
+             WHERE b.client_account_id = ? OR LOWER(b.client_email) = ?
+             ORDER BY b.created_at DESC, b.id DESC
+             LIMIT 10'
+        );
         foreach ($accounts as &$account) {
             $account['id'] = (int) $account['id'];
             $account['is_active'] = (bool) $account['is_active'];
+            $bookingStmt->execute([$account['id'], strtolower((string) $account['email'])]);
+            $accountBookings = $bookingStmt->fetchAll();
+            foreach ($accountBookings as &$ab) {
+                $ab['id'] = (int) $ab['id'];
+                $ab['quoted_amount'] = (float) $ab['quoted_amount'];
+                $ab['paid_amount'] = $ab['paid_amount'] === null ? null : (float) $ab['paid_amount'];
+            }
+            unset($ab);
+            $account['bookings'] = $accountBookings;
         }
         unset($account);
         respond(200, ['accounts' => $accounts]);

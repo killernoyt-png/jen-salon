@@ -4,6 +4,8 @@
 	const apiBase = ((window.SALON_CONFIG && window.SALON_CONFIG.apiBase) || 'api/index.php').replace(/\/+$/, '');
 	const supabaseKey = (window.SALON_CONFIG && window.SALON_CONFIG.supabaseKey) || '';
 	const apiIsSupabaseRpc = /\/rest\/v1\/rpc\//i.test(apiBase);
+	const emailFunctionUrl = (window.SALON_CONFIG && window.SALON_CONFIG.emailFunctionUrl)
+		|| (apiIsSupabaseRpc ? apiBase.replace(/\/rest\/v1\/rpc\/.*$/i, '/functions/v1/send-booking-email') : '');
 	const ADMIN_TOKEN_KEY = 'jen_salon_admin_token';
 	const apiCrossOrigin = /^https?:\/\//i.test(apiBase);
 	const assetBase = apiCrossOrigin && !apiIsSupabaseRpc ? apiBase.replace(/api\/index\.php$/i, '') : '';
@@ -40,7 +42,7 @@
 	const STATIC_DB_KEY = 'jen_salon_static_db_v1';
 	const STATIC_AUTH_KEY = 'jen_salon_static_admin_auth';
 	const ADMIN_TAB_KEY = 'jen_salon_admin_tab';
-	const ADMIN_TABS = ['overview', 'bookings', 'gallery', 'clients', 'reports', 'inventory', 'rfid', 'password'];
+	const ADMIN_TABS = ['overview', 'bookings', 'slots', 'gallery', 'clients', 'reports', 'inventory', 'rfid', 'password'];
 	let activeAdminTab = 'overview';
 
 	function setAdminTab(tabName) {
@@ -64,6 +66,8 @@
 			document.querySelector('#admin-current-password')?.focus();
 		} else if (nextTab === 'bookings') {
 			refreshBookingsLive(true);
+		} else if (nextTab === 'slots') {
+			loadSlotsPanel(true);
 		} else if (nextTab === 'rfid') {
 			loadRfidPanel();
 		}
@@ -91,6 +95,8 @@
 		if (!Array.isArray(db.reports)) db.reports = [];
 		if (!Array.isArray(db.galleryItems)) db.galleryItems = [];
 		if (!Array.isArray(db.clientAccounts)) db.clientAccounts = [];
+		if (!Array.isArray(db.bookingSlots)) db.bookingSlots = [];
+		if (!Array.isArray(db.bookingNotifications)) db.bookingNotifications = [];
 		if (!db.nextBookingId) db.nextBookingId = db.bookings.reduce((m, b) => Math.max(m, Number(b.id || 0)), 0) + 1;
 		if (!db.nextProductId) db.nextProductId = db.products.reduce((m, p) => Math.max(m, Number(p.id || 0)), 0) + 1;
 		if (!db.nextClientId) db.nextClientId = db.clients.reduce((m, c) => Math.max(m, Number(c.id || 0)), 0) + 1;
@@ -234,8 +240,30 @@
 			if (!['unpaid', 'paid'].includes(body.payment_status)) {
 				throw new Error('Booking update is invalid.');
 			}
+			const prevStatus = booking.status || 'pending';
+			const prevPayment = booking.payment_status || 'unpaid';
 			booking.status = body.status;
 			booking.payment_status = body.payment_status;
+			if (Object.prototype.hasOwnProperty.call(body, 'status_note')) {
+				booking.status_note = String(body.status_note || '').trim().slice(0, 300);
+			}
+			if (Object.prototype.hasOwnProperty.call(body, 'client_email')) {
+				const nextEmail = String(body.client_email || '').trim().toLowerCase();
+				if (nextEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+					throw new Error('Enter a valid client email address.');
+				}
+				if (nextEmail) booking.client_email = nextEmail;
+			}
+			if (body.status === 'confirmed' && !booking.approved_at) {
+				booking.approved_at = new Date().toISOString();
+			}
+			if (body.status === 'cancelled') {
+				if (!booking.cancelled_by) booking.cancelled_by = 'admin';
+				if (!booking.cancelled_at) booking.cancelled_at = new Date().toISOString();
+			} else {
+				booking.cancelled_by = null;
+				booking.cancelled_at = null;
+			}
 			if (body.payment_status === 'paid') {
 				const amt = Number(body.paid_amount);
 				if (!Number.isFinite(amt) || amt < 0 || amt > 10000000) {
@@ -248,7 +276,131 @@
 				booking.paid_at = null;
 			}
 			saveStaticDb(db);
-			return { ok: true };
+			return {
+				ok: true,
+				booking_id: booking.id,
+				status: booking.status,
+				payment_status: booking.payment_status,
+				client_email: booking.client_email || '',
+				status_changed: prevStatus !== booking.status,
+				payment_changed: prevPayment !== booking.payment_status
+			};
+		}
+		if (route === 'admin/bookings/notify') {
+			const booking = db.bookings.find((item) => Number(item.id) === Number(body.booking_id));
+			if (!booking) throw new Error('Booking not found.');
+			const eventType = String(body.event_type || 'custom_update');
+			const note = String(body.note || booking.status_note || '').trim().slice(0, 300);
+			const nextNotifId = db.bookingNotifications.reduce((m, n) => Math.max(m, Number(n.id || 0)), 0) + 1;
+			const subject = `Jen's Salon · Booking #${booking.id} (${eventType.replace(/_/g, ' ')})`;
+			const messageBody = `Booking #${booking.id} (${booking.service_name}) update: ${eventType.replace(/_/g, ' ')}.${note ? ` Note: ${note}` : ''}`;
+			const entry = {
+				id: nextNotifId,
+				booking_id: Number(booking.id),
+				recipient_email: String(booking.client_email || '').toLowerCase(),
+				event_type: eventType,
+				subject,
+				message_body: messageBody,
+				delivery_status: 'pending',
+				is_read: false,
+				service_name: booking.service_name,
+				stylist_name: booking.stylist_name,
+				appointment_at: booking.appointment_at,
+				booking_status: booking.status,
+				payment_status: booking.payment_status,
+				created_at: new Date().toISOString()
+			};
+			db.bookingNotifications.unshift(entry);
+			booking.last_notification = { event_type: eventType, delivery_status: 'pending', created_at: entry.created_at };
+			saveStaticDb(db);
+			return { notification_id: nextNotifId, booking_id: booking.id, recipient_email: entry.recipient_email, event_type: eventType, subject, message: 'Client portal notification saved.' };
+		}
+		if (route === 'admin/slots') {
+			const dateStr = String(body.date || localDateKey()).slice(0, 10);
+			const defaultTimes = ['10:00 AM', '11:30 AM', '1:00 PM', '2:30 PM', '4:00 PM'];
+			const staticStylists = [
+				{ slug: 'jennet', name: 'Jennet Cariño', role: 'Stylist · All hair services & makeup' },
+				{ slug: 'gideon', name: 'Gideon Cariño', role: 'Assistant hairdresser' },
+				{ slug: 'shane', name: 'Shane Cariño', role: 'Assistant hairdresser' }
+			];
+			const to24 = (label) => {
+				const m = String(label || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+				if (!m) return '10:00:00';
+				let h = Number(m[1]) % 12;
+				if (m[3].toUpperCase() === 'PM') h += 12;
+				return `${String(h).padStart(2, '0')}:${m[2]}:00`;
+			};
+			const toMins = (label) => {
+				const m = String(label || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+				if (!m) return 0;
+				let h = Number(m[1]) % 12;
+				if (m[3].toUpperCase() === 'PM') h += 12;
+				return h * 60 + Number(m[2]);
+			};
+			return {
+				date: dateStr,
+				stylists: staticStylists.map((st) => {
+					const times = new Set(defaultTimes);
+					db.bookingSlots.filter((s) => s.slot_date === dateStr && s.stylist === st.slug).forEach((s) => times.add(s.slot_time));
+					const slots = [...times].sort((a, b) => toMins(a) - toMins(b)).map((time) => {
+						const custom = db.bookingSlots.find((s) => s.slot_date === dateStr && s.stylist === st.slug && s.slot_time === time);
+						const capacity = custom ? Number(custom.capacity) : 1;
+						const t24 = to24(time);
+						const slotBookings = db.bookings.filter((b) => (b.status || 'pending') !== 'cancelled' && b.stylist_name === st.name && String(b.appointment_at || '') === `${dateStr} ${t24}`);
+						return {
+							time,
+							capacity,
+							booked: slotBookings.length,
+							remaining: Math.max(0, capacity - slotBookings.length),
+							is_full: slotBookings.length >= capacity,
+							is_extra: Boolean(custom?.is_extra || capacity > 1 || !defaultTimes.includes(time)),
+							bookings: slotBookings.map((b) => ({ id: b.id, client_name: b.client_name, client_email: b.client_email || '', status: b.status, service_name: b.service_name }))
+						};
+					});
+					return { ...st, slots };
+				})
+			};
+		}
+		if (route === 'admin/slots/add') {
+			const dateStr = String(body.date || localDateKey()).slice(0, 10);
+			const stylist = String(body.stylist || '');
+			const rawTime = String(body.time || '').trim().toUpperCase().replace(/\s+/g, ' ');
+			const m = rawTime.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/);
+			if (!m) throw new Error('Enter time in 12-hour format like 5:30 PM.');
+			const normTime = `${Number(m[1])}:${m[2]} ${m[3]}`;
+			const addCap = Math.max(1, Math.min(20, Number(body.add_capacity || 1)));
+			const defaultTimes = ['10:00 AM', '11:30 AM', '1:00 PM', '2:30 PM', '4:00 PM'];
+			let row = db.bookingSlots.find((s) => s.slot_date === dateStr && s.stylist === stylist && s.slot_time === normTime);
+			if (row) {
+				row.capacity = Math.min(50, Number(row.capacity || 0) + addCap);
+				row.is_extra = true;
+			} else {
+				const base = defaultTimes.includes(normTime) ? 1 : 0;
+				row = { slot_date: dateStr, stylist, slot_time: normTime, capacity: Math.min(50, base + addCap), is_extra: true };
+				db.bookingSlots.push(row);
+			}
+			saveStaticDb(db);
+			return { message: `Extra slot added (${normTime}, capacity ${row.capacity}).`, slot: row };
+		}
+		if (route === 'admin/slots/capacity') {
+			const dateStr = String(body.date || localDateKey()).slice(0, 10);
+			const stylist = String(body.stylist || '');
+			const rawTime = String(body.time || '').trim().toUpperCase().replace(/\s+/g, ' ');
+			const m = rawTime.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/);
+			if (!m) throw new Error('Enter a valid time slot.');
+			const normTime = `${Number(m[1])}:${m[2]} ${m[3]}`;
+			const cap = Math.max(0, Math.min(50, Number(body.capacity ?? 1)));
+			const defaultTimes = ['10:00 AM', '11:30 AM', '1:00 PM', '2:30 PM', '4:00 PM'];
+			let row = db.bookingSlots.find((s) => s.slot_date === dateStr && s.stylist === stylist && s.slot_time === normTime);
+			if (row) {
+				row.capacity = cap;
+				row.is_extra = cap > 1 || !defaultTimes.includes(normTime);
+			} else {
+				row = { slot_date: dateStr, stylist, slot_time: normTime, capacity: cap, is_extra: cap > 1 || !defaultTimes.includes(normTime) };
+				db.bookingSlots.push(row);
+			}
+			saveStaticDb(db);
+			return { message: 'Slot capacity updated.', capacity: cap };
 		}
 		if (route === 'admin/products') {
 			if (String(options.method || 'GET').toUpperCase() === 'POST') {
@@ -391,7 +543,12 @@
 		}
 		if (route === 'admin/client-accounts') {
 			return {
-				accounts: db.clientAccounts.map(({ password_hash, password_salt, ...rest }) => rest)
+				accounts: db.clientAccounts.map(({ password_hash, password_salt, ...rest }) => ({
+					...rest,
+					bookings: db.bookings
+						.filter((b) => String(b.client_email || '').toLowerCase() === String(rest.email || '').toLowerCase())
+						.slice(0, 10)
+				}))
 			};
 		}
 		if (route === 'admin/client-accounts/password') {
@@ -697,9 +854,150 @@
 		).join('');
 	}
 
-	async function saveBookingRow(row) {
+	async function triggerBookingEmail(bookingId, eventType, note = '', notificationId = null) {
+		if (staticAdminMode || !emailFunctionUrl || !bookingId) {
+			return {
+				ok: false,
+				skipped: true,
+				delivery_status: 'not_configured',
+				message: 'Client portal notified (offline preview — email requires online Supabase Edge Function).'
+			};
+		}
+		try {
+			const adminToken = window.sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
+			const res = await fetch(emailFunctionUrl, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					...(supabaseKey ? { apikey: supabaseKey } : {})
+				},
+				body: JSON.stringify({
+					booking_id: Number(bookingId),
+					event_type: eventType,
+					admin_token: adminToken,
+					note: String(note || ''),
+					...(notificationId ? { notification_id: Number(notificationId) } : {})
+				})
+			});
+			const data = await res.json();
+			return data || { ok: false, message: 'No email status returned.' };
+		} catch (error) {
+			return { ok: false, message: error.message || 'Email request failed.' };
+		}
+	}
+
+	function broadcastSlotsUpdated(extra = {}) {
+		if (bookingChannel) {
+			bookingChannel.postMessage({ type: 'booking-updated', at: Date.now(), ...extra });
+			bookingChannel.postMessage({ type: 'slots-updated', at: Date.now(), ...extra });
+		}
+	}
+
+	function statusToEventType(status) {
+		if (status === 'confirmed') return 'approved';
+		if (status === 'cancelled') return 'cancelled_by_admin';
+		if (status === 'completed') return 'completed';
+		return 'pending';
+	}
+
+	async function notifyClientForBooking({ id, eventType, note = '' }) {
+		let notifyRes = null;
+		try {
+			notifyRes = await request('admin/bookings/notify', {
+				method: 'POST',
+				body: JSON.stringify({
+					booking_id: Number(id),
+					event_type: eventType,
+					note: String(note || '')
+				})
+			});
+		} catch (error) {
+			return { ok: false, message: `Notification failed: ${error.message}` };
+		}
+		const emailRes = await triggerBookingEmail(id, eventType, note, notifyRes?.notification_id || null);
+		broadcastSlotsUpdated({ booking_id: Number(id), event_type: eventType });
+		const recipient = notifyRes?.recipient_email || '';
+		if (emailRes?.ok) {
+			return { ok: true, message: `Notified ${recipient || 'client'} (Booking #${id}): Client portal notified & email sent.` };
+		}
+		if (emailRes?.delivery_status === 'not_configured') {
+			return { ok: true, message: `Notified in Client Portal for Booking #${id} (set GMAIL_USER & GMAIL_APP_PASSWORD in Supabase to also send email to ${recipient || 'client'}).` };
+		}
+		return { ok: true, message: `Notified in Client Portal for Booking #${id}${emailRes?.message ? ` (${emailRes.message})` : ''}` };
+	}
+
+	function setBookingNotifyStatus(text, statusTargetEl = null) {
+		const bookingBanner = document.querySelector('#admin-bookings-notify-status');
+		if (bookingBanner && !statusTargetEl) bookingBanner.textContent = text;
+		if (statusTargetEl) statusTargetEl.textContent = text;
+		const lastUpdated = document.querySelector('#admin-last-updated');
+		if (lastUpdated) lastUpdated.textContent = text;
+	}
+
+	async function adminBookingAction({ id, status, paymentStatus, paidAmount, note, emailEvent, updateStatusFirst = true, statusTargetEl = null }) {
+		savingBookings.add(id);
+		setBookingNotifyStatus(`Updating & notifying client for Booking #${id}…`, statusTargetEl);
+		try {
+			let updateRes = null;
+			if (updateStatusFirst) {
+				const payload = {
+					id,
+					status,
+					payment_status: paymentStatus,
+					paid_amount: paymentStatus === 'paid' ? paidAmount : ''
+				};
+				if (note !== undefined) payload.status_note = String(note || '');
+				updateRes = await request('admin/bookings/update', {
+					method: 'POST',
+					body: JSON.stringify(payload)
+				});
+			}
+			let notifyInfo = null;
+			if (emailEvent) {
+				notifyInfo = await notifyClientForBooking({ id, eventType: emailEvent, note: note || '' });
+			} else {
+				broadcastSlotsUpdated({ booking_id: id });
+			}
+			lastBookingsSignature = '';
+			await Promise.all([
+				refreshBookingsLive(true),
+				loadDashboard(),
+				activeAdminTab === 'slots' ? loadSlotsPanel(true) : Promise.resolve()
+			]);
+			setBookingNotifyStatus(notifyInfo?.message || updateRes?.message || `Booking #${id} updated.`, statusTargetEl);
+		} catch (error) {
+			setBookingNotifyStatus(`Booking #${id} failed: ${error.message}`, statusTargetEl);
+		} finally {
+			savingBookings.delete(id);
+		}
+	}
+
+	function notificationBadgeHtml(booking) {
+		const email = String(booking.client_email || '').trim();
+		const last = booking.last_notification;
+		if (!last) {
+			return email
+				? '<span class="admin-tag">Portal + Email ready</span>'
+				: '<span class="admin-tag unknown">No email on booking</span>';
+		}
+		const eventLabel = String(last.event_type || 'update').replace(/_/g, ' ');
+		if (last.delivery_status === 'sent') {
+			return `<span class="admin-tag recognized" title="${escapeHtml(eventLabel)}">${escapeHtml(eventLabel)} · Email sent</span>`;
+		}
+		if (last.delivery_status === 'not_configured') {
+			return `<span class="admin-tag low-stock" title="Set GMAIL_USER and GMAIL_APP_PASSWORD in Supabase Edge Function secrets">${escapeHtml(eventLabel)} · Portal notified (SMTP pending)</span>`;
+		}
+		if (last.delivery_status === 'pending') {
+			return `<span class="admin-tag recognized">${escapeHtml(eventLabel)} · Portal notified</span>`;
+		}
+		return `<span class="admin-tag unknown" title="${escapeHtml(last.error_message || '')}">${escapeHtml(eventLabel)} · Portal notified (email failed)</span>`;
+	}
+
+	async function saveBookingRow(row, options = {}) {
 		const id = Number(row.dataset.bookingId);
-		const status = row.querySelector('.booking-status').value;
+		const statusSelect = row.querySelector('.booking-status');
+		const status = statusSelect.value;
+		const prevStatus = row.dataset.prevStatus || status;
 		const paymentStatus = row.querySelector('.booking-payment').value;
 		const paidAmount = row.querySelector('.booking-amount').value;
 		const stateBadge = row.querySelector('.booking-save-state');
@@ -708,19 +1006,50 @@
 			stateBadge.textContent = 'Enter price';
 			return;
 		}
+		let statusNote = row.dataset.statusNote || '';
+		let hasNoteUpdate = false;
+		if (options.statusChanged && status === 'cancelled') {
+			const reason = window.prompt('Optional cancellation reason to send to client (portal & email):', statusNote);
+			if (reason === null) {
+				statusSelect.value = prevStatus;
+				return;
+			}
+			statusNote = reason.trim();
+			hasNoteUpdate = true;
+		}
 		savingBookings.add(id);
 		stateBadge.className = 'admin-tag booking-save-state';
 		stateBadge.textContent = 'Saving…';
 		try {
-			await request('admin/bookings/update', {
+			const payload = {
+				id,
+				status,
+				payment_status: paymentStatus,
+				paid_amount: paidAmount
+			};
+			if (hasNoteUpdate) payload.status_note = statusNote;
+			const res = await request('admin/bookings/update', {
 				method: 'POST',
-				body: JSON.stringify({
-					id,
-					status,
-					payment_status: paymentStatus,
-					paid_amount: paidAmount
-				})
+				body: JSON.stringify(payload)
 			});
+			row.dataset.prevStatus = status;
+			if (hasNoteUpdate) row.dataset.statusNote = statusNote;
+			const notices = [];
+			if (res?.status_changed) {
+				const statusNotify = await notifyClientForBooking({
+					id,
+					eventType: statusToEventType(status),
+					note: statusNote
+				});
+				if (statusNotify?.message) notices.push(statusNotify.message);
+			}
+			if (res?.payment_changed && paymentStatus === 'paid') {
+				const payNotify = await notifyClientForBooking({ id, eventType: 'payment_paid' });
+				if (payNotify?.message) notices.push(payNotify.message);
+			}
+			if (!res?.status_changed && !(res?.payment_changed && paymentStatus === 'paid')) {
+				broadcastSlotsUpdated({ booking_id: id });
+			}
 			const summary = await request('admin/summary');
 			reportData = summary;
 			['#admin-report-excel', '#admin-report-word', '#admin-report-pdf'].forEach((selector) => {
@@ -730,11 +1059,13 @@
 			lastBookingsSignature = '';
 			stateBadge.className = 'admin-tag recognized booking-save-state';
 			stateBadge.textContent = 'Saved';
-			document.querySelector('#admin-last-updated').textContent = '';
+			setBookingNotifyStatus(notices.join(' · ') || `Booking #${id} saved.`);
+			savingBookings.delete(id);
+			await refreshBookingsLive(true);
 		} catch (error) {
 			stateBadge.className = 'admin-tag unknown booking-save-state';
 			stateBadge.textContent = 'Failed';
-			document.querySelector('#admin-last-updated').textContent = `Booking update failed: ${error.message}`;
+			setBookingNotifyStatus(`Booking update failed: ${error.message}`);
 		} finally {
 			savingBookings.delete(id);
 		}
@@ -770,6 +1101,12 @@
 			body.innerHTML = '<tr><td class="admin-empty" colspan="7">No booking requests have been received yet.</td></tr>';
 			return;
 		}
+		const statusLabels = {
+			pending: 'Pending',
+			confirmed: 'Approved (Confirmed)',
+			completed: 'Completed',
+			cancelled: 'Cancelled'
+		};
 		body.innerHTML = bookings.map((booking) => {
 			const date = new Date(booking.appointment_at.replace(' ', 'T'));
 			const dateLabel = Number.isNaN(date.getTime())
@@ -778,40 +1115,160 @@
 			const amount = booking.paid_amount ?? booking.quoted_amount;
 			const reward = booking.reward_requested ? ' · reward requested' : '';
 			const methodLabel = booking.payment_method === 'gcash' ? 'GCash' : 'Cash';
-			return `<tr data-booking-id="${booking.id}">
-				<td><strong>${escapeHtml(booking.client_name)}</strong>${reward ? `<div class="admin-message" style="padding:4px 0 0">${escapeHtml(reward.trim())}</div>` : ''}</td>
+			const cancelMeta = booking.status === 'cancelled' && booking.cancelled_by
+				? `<div class="admin-message" style="padding:3px 0 0">Cancelled by ${escapeHtml(booking.cancelled_by)}</div>`
+				: '';
+			const noteMeta = booking.status_note
+				? `<div class="admin-message" style="padding:3px 0 0">Note: ${escapeHtml(booking.status_note)}</div>`
+				: '';
+			const canApprove = booking.status !== 'confirmed' && booking.status !== 'completed';
+			const canCancel = booking.status !== 'cancelled' && booking.status !== 'completed';
+			return `<tr data-booking-id="${booking.id}" data-prev-status="${escapeHtml(booking.status)}" data-status-note="${escapeHtml(booking.status_note || '')}" data-client-email="${escapeHtml(booking.client_email || '')}">
+				<td>
+					<strong>${escapeHtml(booking.client_name)}</strong>
+					${booking.client_email ? `<div class="admin-message" style="padding:3px 0 0">${escapeHtml(booking.client_email)}</div>` : ''}
+					${reward ? `<div class="admin-message" style="padding:3px 0 0">${escapeHtml(reward.trim())}</div>` : ''}
+				</td>
 				<td>${escapeHtml(booking.service_name)}<div class="admin-message" style="padding:4px 0 0">${escapeHtml(booking.stylist_name)}</div></td>
 				<td>${dateLabel}</td>
 				<td><input class="booking-amount" type="number" min="0" max="10000000" step="0.01" value="${Number(amount).toFixed(2)}" aria-label="Collected amount in PHP"></td>
 				<td><select class="booking-status" aria-label="Booking status">
-					${['pending', 'confirmed', 'completed', 'cancelled'].map((status) => `<option value="${status}" ${booking.status === status ? 'selected' : ''}>${status[0].toUpperCase() + status.slice(1)}</option>`).join('')}
-				</select></td>
+					${['pending', 'confirmed', 'completed', 'cancelled'].map((status) => `<option value="${status}" ${booking.status === status ? 'selected' : ''}>${statusLabels[status]}</option>`).join('')}
+				</select>${cancelMeta}${noteMeta}</td>
 				<td><select class="booking-payment" aria-label="Payment status">
 					<option value="unpaid" ${booking.payment_status === 'unpaid' ? 'selected' : ''}>Unpaid</option>
 					<option value="paid" ${booking.payment_status === 'paid' ? 'selected' : ''}>Paid</option>
 				</select><div class="admin-message" style="padding:4px 0 0">Method: ${methodLabel}</div></td>
-				<td><span class="admin-tag booking-save-state" aria-live="polite">Synced</span></td>
+				<td>
+					<div class="admin-action-group">
+						<button class="admin-secondary-button admin-btn-notify-main booking-notify-btn" type="button">🔔 Notify client</button>
+						<span class="admin-tag booking-save-state" aria-live="polite">Synced</span>
+					</div>
+					<div class="admin-action-group" style="margin-top:6px">
+						${canApprove ? '<button class="admin-secondary-button admin-btn-approve booking-approve-btn" type="button">Approve</button>' : ''}
+						${canCancel ? '<button class="admin-secondary-button admin-btn-cancel booking-cancel-btn" type="button">Cancel</button>' : ''}
+						<button class="admin-secondary-button admin-btn-notify booking-pay-notify-btn" type="button">Email payment</button>
+						${notificationBadgeHtml(booking)}
+					</div>
+				</td>
 			</tr>`;
 		}).join('');
 
 		body.querySelectorAll('tr[data-booking-id]').forEach((row) => {
 			const id = Number(row.dataset.bookingId);
-			const triggerSave = () => {
+			const triggerSave = (statusChanged = false) => {
 				clearTimeout(bookingDebounceTimers.get(id));
 				bookingDebounceTimers.delete(id);
-				saveBookingRow(row);
+				saveBookingRow(row, { statusChanged });
 			};
-			row.querySelector('.booking-status').addEventListener('change', triggerSave);
-			row.querySelector('.booking-payment').addEventListener('change', triggerSave);
+			row.querySelector('.booking-status').addEventListener('change', () => triggerSave(true));
+			row.querySelector('.booking-payment').addEventListener('change', () => triggerSave(false));
 			const amountInput = row.querySelector('.booking-amount');
 			amountInput.addEventListener('input', () => {
 				clearTimeout(bookingDebounceTimers.get(id));
 				bookingDebounceTimers.set(id, setTimeout(() => {
 					bookingDebounceTimers.delete(id);
-					saveBookingRow(row);
+					saveBookingRow(row, { statusChanged: false });
 				}, 600));
 			});
-			amountInput.addEventListener('change', triggerSave);
+			amountInput.addEventListener('change', () => triggerSave(false));
+
+			row.querySelector('.booking-approve-btn')?.addEventListener('click', () => {
+				const paymentStatus = row.querySelector('.booking-payment').value;
+				const paidAmount = row.querySelector('.booking-amount').value;
+				adminBookingAction({
+					id,
+					status: 'confirmed',
+					paymentStatus,
+					paidAmount,
+					emailEvent: 'approved'
+				});
+			});
+			row.querySelector('.booking-cancel-btn')?.addEventListener('click', () => {
+				const reason = window.prompt('Optional cancellation reason to send to client (portal & email):', row.dataset.statusNote || '');
+				if (reason === null) return;
+				const paymentStatus = row.querySelector('.booking-payment').value;
+				const paidAmount = row.querySelector('.booking-amount').value;
+				adminBookingAction({
+					id,
+					status: 'cancelled',
+					paymentStatus,
+					paidAmount,
+					note: reason,
+					emailEvent: 'cancelled_by_admin'
+				});
+			});
+			row.querySelector('.booking-notify-btn')?.addEventListener('click', async () => {
+				let currentEmail = String(row.dataset.clientEmail || '').trim();
+				const currentStatus = row.querySelector('.booking-status').value;
+				const paymentStatus = row.querySelector('.booking-payment').value;
+				const paidAmount = row.querySelector('.booking-amount').value;
+				if (!currentEmail) {
+					const entered = window.prompt('This booking has no email yet. Enter client official email (or leave blank to notify in Client Portal only):', '');
+					if (entered === null) return;
+					currentEmail = entered.trim().toLowerCase();
+					if (currentEmail) {
+						try {
+							await request('admin/bookings/update', {
+								method: 'POST',
+								body: JSON.stringify({
+									id,
+									status: currentStatus,
+									payment_status: paymentStatus,
+									paid_amount: paymentStatus === 'paid' ? paidAmount : '',
+									client_email: currentEmail
+								})
+							});
+							row.dataset.clientEmail = currentEmail;
+						} catch (error) {
+							setBookingNotifyStatus(`Could not save email for Booking #${id}: ${error.message}`);
+							return;
+						}
+					}
+				}
+				const note = window.prompt(`Message/note for ${currentEmail || 'client'} (${statusLabels[currentStatus]}):`, row.dataset.statusNote || '');
+				if (note === null) return;
+				adminBookingAction({
+					id,
+					status: currentStatus,
+					paymentStatus,
+					paidAmount,
+					note,
+					emailEvent: statusToEventType(currentStatus),
+					updateStatusFirst: note.trim() !== (row.dataset.statusNote || '').trim()
+				});
+			});
+			row.querySelector('.booking-pay-notify-btn')?.addEventListener('click', async () => {
+				let currentEmail = String(row.dataset.clientEmail || '').trim();
+				const currentStatus = row.querySelector('.booking-status').value;
+				const paymentStatus = row.querySelector('.booking-payment').value;
+				const paidAmount = row.querySelector('.booking-amount').value;
+				if (!currentEmail) {
+					const entered = window.prompt('This booking has no email yet. Enter client official email (or leave blank for Client Portal only):', '');
+					if (entered === null) return;
+					currentEmail = entered.trim().toLowerCase();
+					if (currentEmail) {
+						await request('admin/bookings/update', {
+							method: 'POST',
+							body: JSON.stringify({
+								id,
+								status: currentStatus,
+								payment_status: paymentStatus,
+								paid_amount: paymentStatus === 'paid' ? paidAmount : '',
+								client_email: currentEmail
+							})
+						});
+					}
+				}
+				adminBookingAction({
+					id,
+					status: currentStatus,
+					paymentStatus,
+					paidAmount,
+					emailEvent: paymentStatus === 'paid' ? 'payment_paid' : 'payment_reminder',
+					updateStatusFirst: false
+				});
+			});
 		});
 	}
 
@@ -1435,14 +1892,40 @@
 		const body = document.querySelector('#admin-client-accounts');
 		if (!body) return;
 		if (!list.length) {
-			body.innerHTML = '<tr><td class="admin-empty" colspan="5">No client accounts have signed up yet.</td></tr>';
+			body.innerHTML = '<tr><td class="admin-empty" colspan="6">No client accounts have signed up yet.</td></tr>';
 			return;
 		}
+		const message = document.querySelector('#admin-client-accounts-message');
 		body.innerHTML = list.map((account) => {
 			const joined = account.created_at ? new Date(account.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+			const clientBookings = Array.isArray(account.bookings) ? account.bookings : [];
+			const bookingsHtml = clientBookings.length
+				? `<div class="admin-client-bookings">${clientBookings.map((b) => {
+					const appt = new Date(String(b.appointment_at || '').replace(' ', 'T'));
+					const apptLabel = Number.isNaN(appt.getTime()) ? String(b.appointment_at || '') : appt.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+					const amount = Number(b.paid_amount ?? b.quoted_amount ?? 0);
+					const canApprove = b.status !== 'confirmed' && b.status !== 'completed';
+					const canCancel = b.status !== 'cancelled' && b.status !== 'completed';
+					const statusTagClass = b.status === 'confirmed' || b.status === 'completed' ? 'recognized' : b.status === 'cancelled' ? 'unknown' : '';
+					return `<div class="admin-client-booking-row" data-booking-id="${Number(b.id)}" data-payment-status="${escapeHtml(b.payment_status || 'unpaid')}" data-amount="${amount}" data-status="${escapeHtml(b.status || 'pending')}" data-status-note="${escapeHtml(b.status_note || '')}">
+						<div><strong>#${Number(b.id)} · ${escapeHtml(b.service_name)}</strong> (${escapeHtml(apptLabel)})</div>
+						<div class="admin-action-group">
+							<span class="admin-tag ${statusTagClass}">${escapeHtml(b.status || 'pending')}</span>
+							<span class="admin-tag ${b.payment_status === 'paid' ? 'recognized' : 'low-stock'}">${escapeHtml(b.payment_status || 'unpaid')} · ₱${amount.toFixed(2)}</span>
+						</div>
+						<div class="admin-action-group">
+							${canApprove ? '<button class="admin-secondary-button admin-btn-approve client-booking-approve" type="button">Approve</button>' : ''}
+							${canCancel ? '<button class="admin-secondary-button admin-btn-cancel client-booking-cancel" type="button">Cancel</button>' : ''}
+							<button class="admin-secondary-button admin-btn-notify client-booking-notify" type="button">Notify</button>
+							<button class="admin-secondary-button admin-btn-notify client-booking-pay-notify" type="button">Email payment</button>
+						</div>
+					</div>`;
+				}).join('')}</div>`
+				: '<span class="admin-message" style="padding:0">No bookings yet</span>';
 			return `<tr data-client-account-id="${Number(account.id)}">
 				<td><strong>${escapeHtml(account.full_name)}</strong></td>
 				<td>${escapeHtml(account.email)}</td>
+				<td>${bookingsHtml}</td>
 				<td><span class="admin-tag recognized">Protected (hashed)</span></td>
 				<td>${escapeHtml(joined)}</td>
 				<td>
@@ -1454,7 +1937,69 @@
 				</td>
 			</tr>`;
 		}).join('');
-		const message = document.querySelector('#admin-client-accounts-message');
+
+		body.querySelectorAll('.client-booking-approve').forEach((button) => {
+			button.addEventListener('click', () => {
+				const row = button.closest('.admin-client-booking-row');
+				adminBookingAction({
+					id: Number(row.dataset.bookingId),
+					status: 'confirmed',
+					paymentStatus: row.dataset.paymentStatus || 'unpaid',
+					paidAmount: row.dataset.amount || '0',
+					emailEvent: 'approved',
+					statusTargetEl: message
+				});
+			});
+		});
+		body.querySelectorAll('.client-booking-cancel').forEach((button) => {
+			button.addEventListener('click', () => {
+				const row = button.closest('.admin-client-booking-row');
+				const reason = window.prompt('Optional cancellation reason to email the client:', '');
+				if (reason === null) return;
+				adminBookingAction({
+					id: Number(row.dataset.bookingId),
+					status: 'cancelled',
+					paymentStatus: row.dataset.paymentStatus || 'unpaid',
+					paidAmount: row.dataset.amount || '0',
+					note: reason,
+					emailEvent: 'cancelled_by_admin',
+					statusTargetEl: message
+				});
+			});
+		});
+		body.querySelectorAll('.client-booking-notify').forEach((button) => {
+			button.addEventListener('click', () => {
+				const row = button.closest('.admin-client-booking-row');
+				const status = row.dataset.status || 'pending';
+				const note = window.prompt('Optional message/note to send to client (portal & email):', row.dataset.statusNote || '');
+				if (note === null) return;
+				adminBookingAction({
+					id: Number(row.dataset.bookingId),
+					status,
+					paymentStatus: row.dataset.paymentStatus || 'unpaid',
+					paidAmount: row.dataset.amount || '0',
+					note,
+					emailEvent: statusToEventType(status),
+					updateStatusFirst: note.trim() !== (row.dataset.statusNote || '').trim(),
+					statusTargetEl: message
+				});
+			});
+		});
+		body.querySelectorAll('.client-booking-pay-notify').forEach((button) => {
+			button.addEventListener('click', () => {
+				const row = button.closest('.admin-client-booking-row');
+				const payStatus = row.dataset.paymentStatus || 'unpaid';
+				adminBookingAction({
+					id: Number(row.dataset.bookingId),
+					status: row.dataset.status || 'pending',
+					paymentStatus: payStatus,
+					paidAmount: row.dataset.amount || '0',
+					emailEvent: payStatus === 'paid' ? 'payment_paid' : 'payment_reminder',
+					updateStatusFirst: false,
+					statusTargetEl: message
+				});
+			});
+		});
 		body.querySelectorAll('.client-reset-btn').forEach((button) => {
 			button.addEventListener('click', async () => {
 				const row = button.closest('tr');
@@ -1502,6 +2047,128 @@
 		});
 	}
 
+	function renderSlotsPanel(slotData) {
+		const dateInput = document.querySelector('#admin-slot-date');
+		const stylistSelectEl = document.querySelector('#admin-slot-stylist');
+		const grid = document.querySelector('#admin-slots-grid');
+		const msgEl = document.querySelector('#admin-slots-message');
+		if (!grid || !slotData) return;
+
+		if (dateInput && !dateInput.value) {
+			dateInput.value = slotData.date || localDateKey();
+			dateInput.min = localDateKey();
+		}
+		const stylists = Array.isArray(slotData.stylists) ? slotData.stylists : [];
+		if (stylistSelectEl && stylists.length) {
+			const prev = stylistSelectEl.value;
+			stylistSelectEl.replaceChildren(new Option('Select stylist', ''));
+			stylists.forEach((st) => stylistSelectEl.add(new Option(st.name, st.slug)));
+			if (prev && stylists.some((st) => st.slug === prev)) stylistSelectEl.value = prev;
+			else stylistSelectEl.value = stylists[0].slug;
+		}
+		if (!stylists.length) {
+			grid.innerHTML = '<div class="admin-empty">No active stylists found.</div>';
+			return;
+		}
+		grid.innerHTML = stylists.map((st) => {
+			const rowsHtml = (st.slots || []).map((slot) => {
+				const bookingsList = Array.isArray(slot.bookings) && slot.bookings.length
+					? `<div class="admin-slot-bookings">${slot.bookings.map((b) => `<span>#${Number(b.id)} ${escapeHtml(b.client_name)}${b.client_email ? ` (${escapeHtml(b.client_email)})` : ''} · ${escapeHtml(b.service_name)} [${escapeHtml(b.status)}]</span>`).join('')}</div>`
+					: '<div class="admin-slot-bookings"><span>No bookings yet</span></div>';
+				return `<div class="admin-slot-row ${slot.is_full ? 'is-full' : ''}" data-stylist="${escapeHtml(st.slug)}" data-time="${escapeHtml(slot.time)}" data-capacity="${Number(slot.capacity)}">
+					<div class="admin-slot-row-head">
+						<strong>${escapeHtml(slot.time)}</strong>
+						<span class="admin-tag ${slot.is_full ? 'unknown' : 'recognized'}">${slot.is_full ? `FULL (${slot.booked}/${slot.capacity})` : `${slot.booked}/${slot.capacity} booked`}</span>
+					</div>
+					${bookingsList}
+					<div class="admin-slot-row-actions">
+						<button class="admin-secondary-button admin-slot-plus-btn" type="button">+ Add slot</button>
+						<button class="admin-secondary-button admin-slot-minus-btn" type="button" ${Number(slot.capacity) <= 0 ? 'disabled' : ''}>- 1</button>
+						${slot.is_extra ? '<span class="admin-tag">Extra capacity</span>' : ''}
+					</div>
+				</div>`;
+			}).join('');
+			return `<article class="admin-slot-card">
+				<div><h4>${escapeHtml(st.name)}</h4><p class="admin-slot-card-sub">${escapeHtml(st.role)}</p></div>
+				<div class="admin-slot-list">${rowsHtml}</div>
+			</article>`;
+		}).join('');
+
+		const dateStr = dateInput?.value || slotData.date || localDateKey();
+		grid.querySelectorAll('.admin-slot-plus-btn').forEach((button) => {
+			button.addEventListener('click', async () => {
+				const row = button.closest('.admin-slot-row');
+				button.disabled = true;
+				if (msgEl) msgEl.textContent = `Adding extra slot for ${row.dataset.time}…`;
+				try {
+					const res = await request('admin/slots/add', {
+						method: 'POST',
+						body: JSON.stringify({
+							date: dateStr,
+							stylist: row.dataset.stylist,
+							time: row.dataset.time,
+							add_capacity: 1
+						})
+					});
+					if (msgEl) msgEl.textContent = res.message || 'Extra slot added.';
+					broadcastSlotsUpdated();
+					await loadSlotsPanel(true);
+				} catch (error) {
+					if (msgEl) msgEl.textContent = `Could not add slot: ${error.message}`;
+				} finally {
+					button.disabled = false;
+				}
+			});
+		});
+
+		grid.querySelectorAll('.admin-slot-minus-btn').forEach((button) => {
+			button.addEventListener('click', async () => {
+				const row = button.closest('.admin-slot-row');
+				const nextCap = Math.max(0, Number(row.dataset.capacity || 1) - 1);
+				button.disabled = true;
+				if (msgEl) msgEl.textContent = `Updating capacity for ${row.dataset.time}…`;
+				try {
+					const res = await request('admin/slots/capacity', {
+						method: 'POST',
+						body: JSON.stringify({
+							date: dateStr,
+							stylist: row.dataset.stylist,
+							time: row.dataset.time,
+							capacity: nextCap
+						})
+					});
+					if (msgEl) msgEl.textContent = res.message || 'Capacity updated.';
+					broadcastSlotsUpdated();
+					await loadSlotsPanel(true);
+				} catch (error) {
+					if (msgEl) msgEl.textContent = `Could not update slot: ${error.message}`;
+				} finally {
+					button.disabled = false;
+				}
+			});
+		});
+	}
+
+	async function loadSlotsPanel(force = false) {
+		if (mustChangePassword || !isAdminPage() || dashboardView.classList.contains('admin-hidden')) return;
+		const dateInput = document.querySelector('#admin-slot-date');
+		if (dateInput && !dateInput.value) {
+			dateInput.value = localDateKey();
+			dateInput.min = localDateKey();
+		}
+		const dateStr = dateInput?.value || localDateKey();
+		try {
+			const data = await request('admin/slots', {
+				method: 'POST',
+				body: JSON.stringify({ date: dateStr })
+			});
+			renderSlotsPanel(data);
+		} catch (error) {
+			const msgEl = document.querySelector('#admin-slots-message');
+			if (msgEl) msgEl.textContent = `Could not load slots: ${error.message}`;
+		}
+	}
+
 	async function loadDashboard() {
 		if (refreshing || mustChangePassword || !isAdminPage() || dashboardView.classList.contains('admin-hidden')) return;
 		refreshing = true;
@@ -1526,6 +2193,9 @@
 			renderRfidPanel(rfidData);
 			renderGallery(galleryData.items || []);
 			renderClientAccounts(clientAccountData.accounts || []);
+			if (activeAdminTab === 'slots') {
+				await loadSlotsPanel(true);
+			}
 			document.querySelector('#admin-last-updated').textContent = '';
 		} catch (error) {
 			document.querySelector('#admin-last-updated').textContent = `Could not refresh salon data: ${error.message}`;
@@ -1613,6 +2283,36 @@
 	});
 	document.querySelectorAll('[data-admin-goto]').forEach((button) => {
 		button.addEventListener('click', () => setAdminTab(button.dataset.adminGoto));
+	});
+	document.querySelector('#admin-slots-refresh')?.addEventListener('click', () => loadSlotsPanel(true));
+	document.querySelector('#admin-slot-date')?.addEventListener('change', () => loadSlotsPanel(true));
+	document.querySelector('#admin-slot-add-form')?.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		const form = event.currentTarget;
+		const formData = new FormData(form);
+		const button = document.querySelector('#admin-slot-add-button');
+		const msgEl = document.querySelector('#admin-slots-message');
+		button.disabled = true;
+		if (msgEl) msgEl.textContent = 'Adding extra slot…';
+		try {
+			const res = await request('admin/slots/add', {
+				method: 'POST',
+				body: JSON.stringify({
+					date: formData.get('date'),
+					stylist: formData.get('stylist'),
+					time: formData.get('time'),
+					add_capacity: Number(formData.get('add_capacity') || 1)
+				})
+			});
+			if (msgEl) msgEl.textContent = res.message || 'Extra slot added.';
+			document.querySelector('#admin-slot-time').value = '';
+			broadcastSlotsUpdated();
+			await loadSlotsPanel(true);
+		} catch (error) {
+			if (msgEl) msgEl.textContent = `Could not add slot: ${error.message}`;
+		} finally {
+			button.disabled = false;
+		}
 	});
 	document.querySelector('#admin-rfid-refresh')?.addEventListener('click', () => loadRfidPanel(true));
 	document.querySelector('#admin-rfid-use-latest')?.addEventListener('click', () => {
