@@ -162,6 +162,67 @@ function ensureBookingExtrasSchema(PDO $pdo): void
     }
 }
 
+function insertBookingNotification(PDO $pdo, int $bookingId, string $eventType, string $note = ''): ?array
+{
+    $stmt = $pdo->prepare(
+        'SELECT b.id, b.client_name, b.client_email, b.appointment_at, b.quoted_amount, b.paid_amount,
+                b.status, b.payment_status, b.payment_method, b.status_note, s.name AS service_name, st.name AS stylist_name
+         FROM bookings b
+         JOIN services s ON s.id = b.service_id
+         JOIN stylists st ON st.id = b.stylist_id
+         WHERE b.id = ?'
+    );
+    $stmt->execute([$bookingId]);
+    $bk = $stmt->fetch();
+    if (!$bk) {
+        return null;
+    }
+    $effectiveNote = $note !== '' ? $note : (string) $bk['status_note'];
+    $amt = '₱' . number_format((float) ($bk['paid_amount'] ?? $bk['quoted_amount']), 2);
+    $recipient = strtolower(trim((string) $bk['client_email']));
+    if ($eventType === 'approved') {
+        $subject = "Jen's Salon · Booking #{$bookingId} Approved & Confirmed";
+        $body = "Hi {$bk['client_name']}, your booking #{$bookingId} for {$bk['service_name']} with {$bk['stylist_name']} ({$bk['appointment_at']}) has been APPROVED.";
+    } elseif ($eventType === 'cancelled_by_admin') {
+        $subject = "Jen's Salon · Booking #{$bookingId} Cancelled (Payment & Schedule Notice)";
+        $body = "Hi {$bk['client_name']}, your booking #{$bookingId} for {$bk['service_name']} ({$bk['appointment_at']}) was CANCELLED by salon admin. Payment status: " . strtoupper($bk['payment_status']) . " ({$amt}).";
+    } elseif ($eventType === 'cancelled_by_client') {
+        $subject = "Jen's Salon · Booking #{$bookingId} Cancelled";
+        $body = "Hi {$bk['client_name']}, you cancelled booking #{$bookingId} ({$bk['service_name']} on {$bk['appointment_at']}).";
+    } elseif ($eventType === 'completed') {
+        $subject = "Jen's Salon · Booking #{$bookingId} Completed — Thank You!";
+        $body = "Hi {$bk['client_name']}, your appointment #{$bookingId} ({$bk['service_name']} with {$bk['stylist_name']}) is now marked COMPLETED. Amount: {$amt} (" . strtoupper($bk['payment_status']) . ").";
+    } elseif ($eventType === 'pending') {
+        $subject = "Jen's Salon · Booking #{$bookingId} Status: Pending Review";
+        $body = "Hi {$bk['client_name']}, your booking #{$bookingId} ({$bk['service_name']} on {$bk['appointment_at']}) is currently PENDING review.";
+    } elseif ($eventType === 'payment_paid') {
+        $subject = "Jen's Salon · Payment Receipt for Booking #{$bookingId} ({$amt})";
+        $body = "Hi {$bk['client_name']}, we recorded your payment of {$amt} (" . strtoupper($bk['payment_method']) . ") for booking #{$bookingId}.";
+    } elseif ($eventType === 'payment_reminder') {
+        $subject = "Jen's Salon · Payment Notification for Booking #{$bookingId} ({$amt})";
+        $body = "Hi {$bk['client_name']}, payment update for booking #{$bookingId}: {$amt} (" . strtoupper($bk['payment_status']) . " · " . strtoupper($bk['payment_method']) . ").";
+    } elseif ($eventType === 'booking_received') {
+        $subject = "Jen's Salon · Booking #{$bookingId} Request Received";
+        $body = "Hi {$bk['client_name']}, we received your booking #{$bookingId} for {$bk['service_name']} with {$bk['stylist_name']} ({$bk['appointment_at']}). Amount: {$amt} (" . strtoupper($bk['payment_method']) . "). We will notify you once admin reviews it.";
+    } else {
+        $subject = "Jen's Salon · Update for Booking #{$bookingId}";
+        $body = "Hi {$bk['client_name']}, there is an update on booking #{$bookingId} ({$bk['service_name']} on {$bk['appointment_at']}).";
+    }
+    if ($effectiveNote !== '') {
+        $body .= " Note: {$effectiveNote}";
+    }
+    $ins = $pdo->prepare(
+        "INSERT INTO booking_notifications (booking_id, recipient_email, event_type, subject, message_body, delivery_status, is_read)
+         VALUES (?, ?, ?, ?, ?, 'pending', 0)"
+    );
+    $ins->execute([$bookingId, $recipient, $eventType, $subject, $body]);
+    return [
+        'notification_id' => (int) $pdo->lastInsertId(),
+        'recipient_email' => $recipient,
+        'subject' => $subject,
+    ];
+}
+
 function defaultAppointmentTimes(): array
 {
     return ['10:00 AM', '11:30 AM', '1:00 PM', '2:30 PM', '4:00 PM'];
@@ -645,9 +706,12 @@ try {
             $paymentMethod,
             !empty($data['reward_requested']) ? 1 : 0,
         ]);
+        $bookingId = (int) $pdo->lastInsertId();
+        $notif = insertBookingNotification($pdo, $bookingId, 'booking_received');
         respond(201, [
             'message' => 'Your appointment request was sent to the salon.',
-            'booking_id' => (int) $pdo->lastInsertId(),
+            'booking_id' => $bookingId,
+            'notification_id' => $notif ? $notif['notification_id'] : null,
             'client_email' => $clientEmail,
             'status' => 'pending',
             'payment_method' => $paymentMethod,
@@ -853,6 +917,21 @@ try {
              WHERE id = ?"
         );
         $update->execute([$status, $paymentStatus, $paidAmount, $paymentStatus, $effectiveNote, $effectiveEmail, $status, $status, $status, $id]);
+        $statusNotifId = null;
+        $paymentNotifId = null;
+        if ($prev['status'] !== $status) {
+            $statusEvent = $status === 'confirmed'
+                ? 'approved'
+                : ($status === 'cancelled'
+                    ? 'cancelled_by_admin'
+                    : ($status === 'completed' ? 'completed' : 'pending'));
+            $statusNotif = insertBookingNotification($pdo, (int) $id, $statusEvent, $effectiveNote);
+            $statusNotifId = $statusNotif ? $statusNotif['notification_id'] : null;
+        }
+        if ($prev['payment_status'] !== $paymentStatus && $paymentStatus === 'paid') {
+            $paymentNotif = insertBookingNotification($pdo, (int) $id, 'payment_paid', $effectiveNote);
+            $paymentNotifId = $paymentNotif ? $paymentNotif['notification_id'] : null;
+        }
         respond(200, [
             'message' => 'Booking updated.',
             'booking_id' => $id,
@@ -861,6 +940,8 @@ try {
             'client_email' => $effectiveEmail,
             'status_changed' => $prev['status'] !== $status,
             'payment_changed' => $prev['payment_status'] !== $paymentStatus,
+            'status_notification_id' => $statusNotifId,
+            'payment_notification_id' => $paymentNotifId,
         ]);
     }
 
@@ -876,37 +957,16 @@ try {
         if (!$id || !in_array($eventType, $allowedEvents, true)) {
             respond(422, ['error' => 'Invalid booking notification request.']);
         }
-        $stmt = $pdo->prepare(
-            'SELECT b.id, b.client_name, b.client_email, b.appointment_at, b.quoted_amount, b.paid_amount,
-                    b.status, b.payment_status, b.payment_method, b.status_note, s.name AS service_name, st.name AS stylist_name
-             FROM bookings b
-             JOIN services s ON s.id = b.service_id
-             JOIN stylists st ON st.id = b.stylist_id
-             WHERE b.id = ?'
-        );
-        $stmt->execute([$id]);
-        $bk = $stmt->fetch();
-        if (!$bk) {
+        $notif = insertBookingNotification($pdo, (int) $id, $eventType, $note);
+        if (!$notif) {
             respond(404, ['error' => 'Booking not found.']);
         }
-        $effectiveNote = $note !== '' ? $note : (string) $bk['status_note'];
-        $amt = '₱' . number_format((float) ($bk['paid_amount'] ?? $bk['quoted_amount']), 2);
-        $subject = "Jen's Salon · Booking #{$id} (" . str_replace('_', ' ', $eventType) . ')';
-        $body = "Hi {$bk['client_name']}, booking #{$id} ({$bk['service_name']} with {$bk['stylist_name']} on {$bk['appointment_at']}) status: " . strtoupper($bk['status']) . " · Payment: " . strtoupper($bk['payment_status']) . " ({$amt}).";
-        if ($effectiveNote !== '') {
-            $body .= " Note: {$effectiveNote}";
-        }
-        $ins = $pdo->prepare(
-            "INSERT INTO booking_notifications (booking_id, recipient_email, event_type, subject, message_body, delivery_status, is_read)
-             VALUES (?, ?, ?, ?, ?, 'pending', 0)"
-        );
-        $ins->execute([$id, strtolower(trim((string) $bk['client_email'])), $eventType, $subject, $body]);
         respond(201, [
-            'notification_id' => (int) $pdo->lastInsertId(),
+            'notification_id' => $notif['notification_id'],
             'booking_id' => $id,
-            'recipient_email' => strtolower(trim((string) $bk['client_email'])),
+            'recipient_email' => $notif['recipient_email'],
             'event_type' => $eventType,
-            'subject' => $subject,
+            'subject' => $notif['subject'],
             'message' => 'Client portal notification saved.',
         ]);
     }
@@ -1868,6 +1928,7 @@ try {
         $nextNote = $reason !== '' ? $reason : (string) $booking['status_note'];
         $upd = $pdo->prepare("UPDATE bookings SET status = 'cancelled', cancelled_by = 'client', cancelled_at = NOW(), status_note = ? WHERE id = ?");
         $upd->execute([$nextNote, $id]);
+        insertBookingNotification($pdo, (int) $id, 'cancelled_by_client', $reason);
         respond(200, ['message' => 'Booking cancelled.', 'booking_id' => $id]);
     }
 
@@ -1932,6 +1993,53 @@ try {
         );
         $upd->execute([$accountId, $acct['email'], $acct['email']]);
         respond(200, ['message' => 'Notifications marked as read.']);
+    }
+
+    if ($route === 'client/notifications/lookup' && $method === 'POST') {
+        ensureClientAccountsTable($pdo);
+        ensureBookingExtrasSchema($pdo);
+        $data = requestData();
+        $email = strtolower(trim((string) ($data['email'] ?? '')));
+        if ($email === '' || strlen($email) > 190 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            respond(422, ['error' => 'Enter a valid email address to check your notifications.']);
+        }
+        if (!empty($data['mark_read'])) {
+            $upd = $pdo->prepare(
+                'UPDATE booking_notifications bn
+                 JOIN bookings b ON b.id = bn.booking_id
+                 LEFT JOIN client_accounts ca ON ca.id = b.client_account_id AND ca.is_active = 1
+                 SET bn.is_read = 1
+                 WHERE bn.is_read = 0
+                   AND (LOWER(bn.recipient_email) = ? OR LOWER(b.client_email) = ? OR LOWER(COALESCE(ca.email, \'\')) = ?)'
+            );
+            $upd->execute([$email, $email, $email]);
+        }
+        $stmt = $pdo->prepare(
+            'SELECT bn.id, bn.booking_id, bn.event_type, bn.subject, bn.message_body, bn.delivery_status, bn.is_read,
+                    s.name AS service_name, st.name AS stylist_name, b.appointment_at,
+                    b.status AS booking_status, b.payment_status, bn.sent_at, bn.created_at
+             FROM booking_notifications bn
+             JOIN bookings b ON b.id = bn.booking_id
+             JOIN services s ON s.id = b.service_id
+             JOIN stylists st ON st.id = b.stylist_id
+             LEFT JOIN client_accounts ca ON ca.id = b.client_account_id AND ca.is_active = 1
+             WHERE LOWER(bn.recipient_email) = ? OR LOWER(b.client_email) = ? OR LOWER(COALESCE(ca.email, \'\')) = ?
+             ORDER BY bn.created_at DESC, bn.id DESC
+             LIMIT 25'
+        );
+        $stmt->execute([$email, $email, $email]);
+        $rows = $stmt->fetchAll();
+        $unread = 0;
+        foreach ($rows as &$row) {
+            $row['id'] = (int) $row['id'];
+            $row['booking_id'] = (int) $row['booking_id'];
+            $row['is_read'] = (bool) $row['is_read'];
+            if (!$row['is_read']) {
+                $unread++;
+            }
+        }
+        unset($row);
+        respond(200, ['email' => $email, 'notifications' => $rows, 'unread_count' => $unread]);
     }
 
     if ($route === 'admin/client-accounts' && $method === 'GET') {

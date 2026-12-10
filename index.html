@@ -1365,10 +1365,11 @@
 			<a href="#gallery">Gallery</a>
 			<a href="#about">About Us</a>
 			<a href="#booking">Book</a>
+			<a href="#notifications">Notifications <span id="nav-notif-badge" class="admin-tab-badge" hidden>0</span></a>
 			<a href="#rfid">RFID</a>
 		</nav>
 		<div class="header-actions">
-			<a class="header-account-btn header-notif-btn" id="header-notif-link" href="#account" hidden aria-label="Client notifications">🔔 <span id="header-notif-badge" class="admin-tab-badge" hidden>0</span></a>
+			<a class="header-account-btn header-notif-btn" id="header-notif-link" href="#notifications" aria-label="Client notifications">🔔 <span id="header-notif-badge" class="admin-tab-badge" hidden>0</span></a>
 			<a class="header-account-btn" id="header-account-link" href="#account">Sign in</a>
 			<button class="menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="quick-menu">☰</button>
 		</div>
@@ -1380,6 +1381,7 @@
 				<a href="#gallery">Gallery</a>
 				<a href="#about">About Us</a>
 				<a href="#booking">Book an Appointment</a>
+				<a href="#notifications" id="quick-notif-link">Notifications</a>
 				<a href="#account" id="quick-account-link">Client Account</a>
 				<a href="#rfid">RFID Check-in</a>
 			</div>
@@ -1786,6 +1788,55 @@
 				</div>
 			</div>
 		</section>
+
+		<section class="page-section account-section page-view" id="notifications" data-page="notifications" aria-labelledby="notifications-title" hidden>
+			<div class="section-intro">
+				<h2 id="notifications-title">Client Notifications</h2>
+				<p>Check booking approvals, cancellations, payment updates, and messages from the salon.</p>
+			</div>
+
+			<div class="account-grid">
+				<div class="account-card" id="notif-signed-in-bar" hidden>
+					<div class="client-bookings-head">
+						<div>
+							<h3 id="notif-signed-in-heading">Signed-in Client Inbox</h3>
+							<p id="notif-signed-in-sub">Showing notifications for your account.</p>
+						</div>
+						<div class="client-notif-actions">
+							<button class="admin-secondary-button" id="page-notifs-refresh" type="button">Refresh</button>
+							<button class="admin-secondary-button" id="page-notifs-mark-read" type="button" hidden>Mark all read</button>
+						</div>
+					</div>
+				</div>
+
+				<div class="account-card" id="notif-guest-lookup-card">
+					<h3>Check Notifications by Email</h3>
+					<p class="admin-subtitle">Booked as a guest or on another device? Enter the official email address used on your booking, or <a href="#account">sign in to your Client Account</a>.</p>
+					<form class="admin-login-form" id="guest-notif-lookup-form" novalidate>
+						<div class="booking-field">
+							<label for="guest-notif-email">Official Email Address</label>
+							<input id="guest-notif-email" name="email" type="email" maxlength="190" placeholder="you@example.com" required>
+						</div>
+						<div class="client-notif-actions">
+							<button class="booking-submit-btn" type="submit">Check Notifications</button>
+							<button class="admin-secondary-button" id="guest-notifs-mark-read" type="button" hidden>Mark all read</button>
+						</div>
+					</form>
+				</div>
+
+				<div class="account-card client-bookings-card">
+					<div class="client-bookings-head">
+						<div>
+							<h3>Notification Inbox</h3>
+							<p id="page-notifications-sub">Real-time updates from Jen's Salon.</p>
+						</div>
+						<button class="admin-secondary-button" id="page-notifs-inbox-refresh" type="button">Refresh</button>
+					</div>
+					<p class="admin-form-message" id="page-notifications-message" role="status" aria-live="polite"></p>
+					<div class="client-notifications-list" id="page-notifications-list"></div>
+				</div>
+			</div>
+		</section>
 		<section class="page-section rfid-section page-view" id="rfid" data-page="rfid" aria-labelledby="rfid-title" hidden>
 			<div class="section-inner">
 				<p class="section-kicker">ESP32 RFID Reader</p>
@@ -2163,12 +2214,58 @@
 		const SALON_EMAIL_FN_URL = (window.SALON_CONFIG && window.SALON_CONFIG.emailFunctionUrl)
 			|| (SALON_IS_SUPABASE_RPC ? SALON_API_BASE.replace(/\/rest\/v1\/rpc\/.*$/i, '/functions/v1/send-booking-email') : '');
 		const CLIENT_TOKEN_KEY = 'jen_salon_client_token';
+		const LAST_BOOKING_EMAIL_KEY = 'jen_salon_last_booking_email';
 		let currentClientAccount = null;
+
+		function getClientToken() {
+			return window.localStorage.getItem(CLIENT_TOKEN_KEY) || window.sessionStorage.getItem(CLIENT_TOKEN_KEY) || '';
+		}
+
+		function setClientToken(token) {
+			if (!token) return;
+			window.localStorage.setItem(CLIENT_TOKEN_KEY, token);
+			window.sessionStorage.setItem(CLIENT_TOKEN_KEY, token);
+		}
+
+		function clearClientToken() {
+			window.localStorage.removeItem(CLIENT_TOKEN_KEY);
+			window.sessionStorage.removeItem(CLIENT_TOKEN_KEY);
+		}
+
+		function getStaticClientAuthId() {
+			return Number(window.localStorage.getItem(STATIC_CLIENT_AUTH_KEY) || window.sessionStorage.getItem(STATIC_CLIENT_AUTH_KEY) || 0);
+		}
+
+		function setStaticClientAuthId(id) {
+			if (!id) return;
+			window.localStorage.setItem(STATIC_CLIENT_AUTH_KEY, String(id));
+			window.sessionStorage.setItem(STATIC_CLIENT_AUTH_KEY, String(id));
+		}
+
+		function clearStaticClientAuthId() {
+			window.localStorage.removeItem(STATIC_CLIENT_AUTH_KEY);
+			window.sessionStorage.removeItem(STATIC_CLIENT_AUTH_KEY);
+		}
+
+		function getGuestLookupEmail() {
+			const input = document.querySelector('#guest-notif-email');
+			const fromInput = String(input?.value || '').trim().toLowerCase();
+			if (fromInput) return fromInput;
+			return String(window.localStorage.getItem(LAST_BOOKING_EMAIL_KEY) || '').trim().toLowerCase();
+		}
+
+		function saveLastBookingEmail(email) {
+			const clean = String(email || '').trim().toLowerCase();
+			if (!clean || !clean.includes('@')) return;
+			window.localStorage.setItem(LAST_BOOKING_EMAIL_KEY, clean);
+			const input = document.querySelector('#guest-notif-email');
+			if (input && !input.value.trim()) input.value = clean;
+		}
 
 		async function sendBookingEmailNotification(bookingId, eventType, extra = {}) {
 			if (isStaticMode || !SALON_EMAIL_FN_URL || !bookingId) return null;
 			try {
-				const clientToken = window.sessionStorage.getItem(CLIENT_TOKEN_KEY) || '';
+				const clientToken = getClientToken();
 				const res = await fetch(SALON_EMAIL_FN_URL, {
 					method: 'POST',
 					headers: {
@@ -2248,7 +2345,7 @@
 				if (typeof options.body === 'string' && options.body) {
 					try { parsedBody = JSON.parse(options.body); } catch { parsedBody = {}; }
 				}
-				const clientToken = window.sessionStorage.getItem(CLIENT_TOKEN_KEY) || '';
+				const clientToken = getClientToken();
 				const rpcOptions = {
 					method: 'POST',
 					cache: 'no-store',
@@ -2285,10 +2382,10 @@
 				const status = Number(envelope.status || 200);
 				const data = envelope.data || {};
 				if (data.client_token) {
-					window.sessionStorage.setItem(CLIENT_TOKEN_KEY, data.client_token);
+					setClientToken(data.client_token);
 				}
 				if ((route === 'client/logout' && status < 400) || (route === 'client/session' && !data.authenticated)) {
-					window.sessionStorage.removeItem(CLIENT_TOKEN_KEY);
+					clearClientToken();
 				}
 				if (status >= 400) {
 					throw new Error(data.error || 'The salon API request failed.');
@@ -2342,14 +2439,14 @@
 			const rawHash = window.location.hash.slice(1);
 			const requestedPage = rawHash === 'admin11' ? 'admin' : (rawHash === 'admin' ? 'home' : (rawHash || 'home'));
 			const page = requestedPage;
-			const knownPages = ['home', 'services', 'stylists', 'gallery', 'about', 'booking', 'account', 'rfid', 'admin'];
+			const knownPages = ['home', 'services', 'stylists', 'gallery', 'about', 'booking', 'notifications', 'account', 'rfid', 'admin'];
 			const activePage = knownPages.includes(page) ? page : 'home';
 			navigation.hidden = activePage === 'admin';
 			menuToggle.hidden = activePage === 'admin';
 			const headerAccountLink = document.querySelector('#header-account-link');
 			if (headerAccountLink) headerAccountLink.hidden = activePage === 'admin';
 			const headerNotifLink = document.querySelector('#header-notif-link');
-			if (headerNotifLink) headerNotifLink.hidden = activePage === 'admin' || !currentClientAccount;
+			if (headerNotifLink) headerNotifLink.hidden = activePage === 'admin';
 			const mobileBottomNav = document.querySelector('#mobile-bottom-nav');
 			if (mobileBottomNav) mobileBottomNav.hidden = activePage === 'admin';
 			if (activePage === 'admin') {
@@ -2368,6 +2465,7 @@
 				stylists: 'Stylists',
 				about: 'About Us',
 				booking: 'Book an Appointment',
+				notifications: 'Notifications',
 				account: 'Client Account',
 				rfid: 'RFID Check-in',
 				admin: 'Admin Dashboard',
@@ -2390,6 +2488,9 @@
 				window.dispatchEvent(new Event(activePage === 'admin' ? 'salon-admin-page' : 'salon-client-page'));
 				if (activePage === 'gallery') {
 					loadGallery();
+				}
+				if (activePage === 'notifications') {
+					loadClientNotifications(false);
 				}
 				if (activePage === 'account' && currentClientAccount) {
 					loadClientBookings();
@@ -3249,7 +3350,8 @@
 						})
 					});
 					notifyAdminNewBooking();
-					sendBookingEmailNotification(result.booking_id, 'booking_received');
+					saveLastBookingEmail(result.client_email || clientEmail);
+					sendBookingEmailNotification(result.booking_id, 'booking_received', result.notification_id ? { notification_id: result.notification_id } : {});
 					const rewardLabel = formData.get('homeReward') ? ' Your loyalty reward request was noted.' : '';
 					summary = `${result.message} Booking #${result.booking_id}: ${service.name} with ${stylist.name} on ${dateLabel} at ${appointmentTime} (${paymentMethodLabel(paymentMethod)}). Updates will be sent to ${result.client_email || clientEmail}.${rewardLabel}`;
 				}
@@ -3263,6 +3365,7 @@
 				await refreshHomeSlots();
 				refreshBookingSlots();
 				if (currentClientAccount) loadClientBookings();
+				loadClientNotifications(false);
 				renderHomeSummary();
 			} catch (error) {
 				confirmation.textContent = `Booking was not saved: ${error.message}`;
@@ -3322,7 +3425,8 @@
 						})
 					});
 					notifyAdminNewBooking();
-					sendBookingEmailNotification(result.booking_id, 'booking_received');
+					saveLastBookingEmail(result.client_email || clientEmail);
+					sendBookingEmailNotification(result.booking_id, 'booking_received', result.notification_id ? { notification_id: result.notification_id } : {});
 					const rewardLabel = formData.get('reward') ? ' Your loyalty reward request was noted.' : '';
 					summary = `${result.message} Booking #${result.booking_id}: ${service.name} with ${stylist.name} on ${dateLabel} at ${formData.get('appointmentTime')} (${paymentMethodLabel(paymentMethod)}). Updates will be sent to ${result.client_email || clientEmail}.${rewardLabel}`;
 				}
@@ -3342,6 +3446,7 @@
 				await refreshBookingSlots();
 				refreshHomeSlots();
 				if (currentClientAccount) loadClientBookings();
+				loadClientNotifications(false);
 			} catch (error) {
 				confirmation.textContent = `Booking was not saved: ${error.message}`;
 				confirmation.hidden = false;
@@ -3622,72 +3727,130 @@
 			return map[eventType] || String(eventType || 'Update');
 		}
 
-		function renderClientNotifications(notifications, unreadCount = 0) {
-			const listEl = document.querySelector('#client-notifications-list');
-			const badge = document.querySelector('#header-notif-badge');
+		function buildNotificationCardHtml(n) {
+			const isUnread = !n.is_read;
+			const eventTagClass = n.event_type === 'approved' || n.event_type === 'completed' || n.event_type === 'payment_paid'
+				? 'recognized'
+				: n.event_type === 'cancelled_by_admin' || n.event_type === 'cancelled_by_client'
+					? 'unknown'
+					: '';
+			const deliveryText = n.delivery_status === 'sent'
+				? 'Sent to your email'
+				: n.delivery_status === 'not_configured'
+					? 'In-app notice (email SMTP pending)'
+					: 'In-app notice';
+			const createdDate = new Date(String(n.created_at || '').replace(' ', 'T'));
+			const timeText = Number.isNaN(createdDate.getTime()) ? String(n.created_at || '') : createdDate.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+			return `<article class="client-notif-item${isUnread ? ' is-unread' : ''}" data-notif-id="${Number(n.id)}">
+				<div class="client-notif-head">
+					<strong>${escapeGalleryHtml(n.subject || `Booking #${n.booking_id} Update`)}</strong>
+					<div class="client-booking-badges">
+						<span class="admin-tag ${eventTagClass}">${escapeGalleryHtml(notifEventLabel(n.event_type))}</span>
+						${isUnread ? '<span class="admin-tag low-stock">New</span>' : ''}
+					</div>
+				</div>
+				<div class="client-notif-body">${escapeGalleryHtml(n.message_body || '')}</div>
+				<div class="client-notif-meta">
+					<span>${escapeGalleryHtml(deliveryText)}</span>
+					<span>·</span>
+					<span>${escapeGalleryHtml(timeText)}</span>
+				</div>
+			</article>`;
+		}
+
+		function updateNotificationBadges(unreadCount) {
 			const unread = Number(unreadCount || 0);
-			if (badge) {
+			[document.querySelector('#header-notif-badge'), document.querySelector('#nav-notif-badge')].forEach((badge) => {
+				if (!badge) return;
 				badge.textContent = String(unread);
 				badge.hidden = unread <= 0;
-			}
-			if (!listEl) return;
+			});
+		}
+
+		function renderClientNotifications(notifications, unreadCount = 0, lookupEmail = '') {
+			const listEl = document.querySelector('#client-notifications-list');
+			const pageListEl = document.querySelector('#page-notifications-list');
+			const pageMarkBtn = document.querySelector('#page-notifs-mark-read');
+			const guestMarkBtn = document.querySelector('#guest-notifs-mark-read');
+			const pageSub = document.querySelector('#page-notifications-sub');
+			const unread = Number(unreadCount || 0);
+			updateNotificationBadges(unread);
 			const list = Array.isArray(notifications) ? notifications : [];
-			if (!list.length) {
-				listEl.innerHTML = '<div class="admin-empty" style="padding:12px 0">No notifications yet. Admin approvals, cancellations, and payment updates will appear here and in your email.</div>';
-				return;
+			const emptyHtml = !currentClientAccount && !lookupEmail
+				? '<div class="admin-empty" style="padding:12px 0">Enter the official email you used when booking above (or <a href="#account">sign in</a>) to view your salon notifications.</div>'
+				: '<div class="admin-empty" style="padding:12px 0">No notifications yet. Admin approvals, cancellations, and payment updates will appear here and in your email.</div>';
+			const renderedHtml = list.length ? list.map(buildNotificationCardHtml).join('') : emptyHtml;
+			if (listEl) listEl.innerHTML = renderedHtml;
+			if (pageListEl) pageListEl.innerHTML = renderedHtml;
+			if (pageMarkBtn) pageMarkBtn.hidden = !currentClientAccount || unread <= 0;
+			if (guestMarkBtn) guestMarkBtn.hidden = Boolean(currentClientAccount) || !lookupEmail || unread <= 0;
+			if (pageSub) {
+				if (currentClientAccount) {
+					pageSub.textContent = `Account inbox for ${currentClientAccount.email}`;
+				} else if (lookupEmail) {
+					pageSub.textContent = `Showing notifications for ${lookupEmail}`;
+				} else {
+					pageSub.textContent = 'Real-time updates from Jen\'s Salon.';
+				}
 			}
-			listEl.innerHTML = list.map((n) => {
-				const isUnread = !n.is_read;
-				const eventTagClass = n.event_type === 'approved' || n.event_type === 'completed' || n.event_type === 'payment_paid'
-					? 'recognized'
-					: n.event_type === 'cancelled_by_admin' || n.event_type === 'cancelled_by_client'
-						? 'unknown'
-						: '';
-				const deliveryText = n.delivery_status === 'sent'
-					? 'Sent to your email'
-					: n.delivery_status === 'not_configured'
-						? 'In-app notice (email SMTP pending)'
-						: 'In-app notice';
-				const createdDate = new Date(String(n.created_at || '').replace(' ', 'T'));
-				const timeText = Number.isNaN(createdDate.getTime()) ? String(n.created_at || '') : createdDate.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-				return `<article class="client-notif-item${isUnread ? ' is-unread' : ''}" data-notif-id="${Number(n.id)}">
-					<div class="client-notif-head">
-						<strong>${escapeGalleryHtml(n.subject || `Booking #${n.booking_id} Update`)}</strong>
-						<div class="client-booking-badges">
-							<span class="admin-tag ${eventTagClass}">${escapeGalleryHtml(notifEventLabel(n.event_type))}</span>
-							${isUnread ? '<span class="admin-tag low-stock">New</span>' : ''}
-						</div>
-					</div>
-					<div class="client-notif-body">${escapeGalleryHtml(n.message_body || '')}</div>
-					<div class="client-notif-meta">
-						<span>${escapeGalleryHtml(deliveryText)}</span>
-						<span>·</span>
-						<span>${escapeGalleryHtml(timeText)}</span>
-					</div>
-				</article>`;
-			}).join('');
+		}
+
+		async function fetchGuestNotifications(email, markRead = false) {
+			const cleanEmail = String(email || '').trim().toLowerCase();
+			if (!cleanEmail) return { notifications: [], unread_count: 0 };
+			if (isStaticMode) {
+				const db = readStaticSalonDb();
+				const allNotifs = Array.isArray(db.bookingNotifications) ? db.bookingNotifications : [];
+				if (markRead) {
+					allNotifs.forEach((n) => {
+						if (String(n.recipient_email || '').toLowerCase() === cleanEmail) n.is_read = true;
+					});
+					window.localStorage.setItem(STATIC_DB_KEY, JSON.stringify(db));
+				}
+				const matched = allNotifs.filter((n) => String(n.recipient_email || '').toLowerCase() === cleanEmail);
+				return {
+					notifications: matched,
+					unread_count: matched.filter((n) => !n.is_read).length
+				};
+			}
+			return await apiRequest('client/notifications/lookup', {
+				method: 'POST',
+				body: JSON.stringify({ email: cleanEmail, mark_read: Boolean(markRead) })
+			});
 		}
 
 		async function loadClientNotifications(showToastOnNew = false) {
-			const card = document.querySelector('#client-notifications-card');
 			const msgEl = document.querySelector('#client-notifs-message');
-			if (!card || !currentClientAccount) return;
+			const pageMsgEl = document.querySelector('#page-notifications-message');
+			const guestEmail = !currentClientAccount ? getGuestLookupEmail() : '';
+			if (!currentClientAccount && !guestEmail) {
+				renderClientNotifications([], 0, '');
+				if (pageMsgEl) pageMsgEl.textContent = '';
+				return;
+			}
 			try {
 				let notifications = [];
 				let unreadCount = 0;
-				if (isStaticMode) {
-					const db = readStaticSalonDb();
-					const email = String(currentClientAccount.email || '').toLowerCase();
-					const allNotifs = Array.isArray(db.bookingNotifications) ? db.bookingNotifications : [];
-					notifications = allNotifs.filter((n) => String(n.recipient_email || '').toLowerCase() === email);
-					unreadCount = notifications.filter((n) => !n.is_read).length;
+				if (currentClientAccount) {
+					if (isStaticMode) {
+						const db = readStaticSalonDb();
+						const email = String(currentClientAccount.email || '').toLowerCase();
+						const allNotifs = Array.isArray(db.bookingNotifications) ? db.bookingNotifications : [];
+						notifications = allNotifs.filter((n) => String(n.recipient_email || '').toLowerCase() === email);
+						unreadCount = notifications.filter((n) => !n.is_read).length;
+					} else {
+						const data = await apiRequest('client/notifications');
+						notifications = Array.isArray(data.notifications) ? data.notifications : [];
+						unreadCount = Number(data.unread_count || 0);
+					}
 				} else {
-					const data = await apiRequest('client/notifications');
+					const data = await fetchGuestNotifications(guestEmail, false);
 					notifications = Array.isArray(data.notifications) ? data.notifications : [];
 					unreadCount = Number(data.unread_count || 0);
 				}
 				if (msgEl) msgEl.textContent = '';
-				renderClientNotifications(notifications, unreadCount);
+				if (pageMsgEl) pageMsgEl.textContent = '';
+				renderClientNotifications(notifications, unreadCount, guestEmail);
 				const newestUnread = notifications.find((n) => !n.is_read);
 				const maxId = notifications.reduce((m, n) => Math.max(m, Number(n.id || 0)), 0);
 				if (showToastOnNew && newestUnread && Number(newestUnread.id) > lastSeenNotifId) {
@@ -3696,15 +3859,16 @@
 				if (maxId > lastSeenNotifId) lastSeenNotifId = maxId;
 			} catch (error) {
 				if (msgEl) msgEl.textContent = `Could not load notifications: ${error.message}`;
+				if (pageMsgEl) pageMsgEl.textContent = `Could not load notifications: ${error.message}`;
 			}
 		}
 
 		function startClientNotifPolling() {
 			stopClientNotifPolling();
 			clientNotifTimer = setInterval(() => {
-				if (currentClientAccount && !document.hidden) {
+				if ((currentClientAccount || getGuestLookupEmail()) && !document.hidden) {
 					loadClientNotifications(true);
-					if (currentActivePage === 'account') loadClientBookings();
+					if (currentClientAccount && currentActivePage === 'account') loadClientBookings();
 				}
 			}, 15000);
 		}
@@ -3716,32 +3880,57 @@
 			}
 		}
 
-		document.querySelector('#client-notifs-refresh')?.addEventListener('click', () => loadClientNotifications(false));
-		document.querySelector('#client-notifs-mark-read')?.addEventListener('click', async () => {
+		async function markAllClientNotificationsRead() {
 			const msgEl = document.querySelector('#client-notifs-message');
+			const pageMsgEl = document.querySelector('#page-notifications-message');
 			try {
-				if (isStaticMode) {
-					const db = readStaticSalonDb();
-					const email = String(currentClientAccount?.email || '').toLowerCase();
-					if (Array.isArray(db.bookingNotifications)) {
-						db.bookingNotifications.forEach((n) => {
-							if (String(n.recipient_email || '').toLowerCase() === email) n.is_read = true;
-						});
-						window.localStorage.setItem(STATIC_DB_KEY, JSON.stringify(db));
+				if (currentClientAccount) {
+					if (isStaticMode) {
+						const db = readStaticSalonDb();
+						const email = String(currentClientAccount?.email || '').toLowerCase();
+						if (Array.isArray(db.bookingNotifications)) {
+							db.bookingNotifications.forEach((n) => {
+								if (String(n.recipient_email || '').toLowerCase() === email) n.is_read = true;
+							});
+							window.localStorage.setItem(STATIC_DB_KEY, JSON.stringify(db));
+						}
+					} else {
+						await apiRequest('client/notifications/read', { method: 'POST', body: '{}' });
 					}
 				} else {
-					await apiRequest('client/notifications/read', { method: 'POST', body: '{}' });
+					const guestEmail = getGuestLookupEmail();
+					if (!guestEmail) return;
+					await fetchGuestNotifications(guestEmail, true);
 				}
 				if (msgEl) msgEl.textContent = 'All notifications marked as read.';
+				if (pageMsgEl) pageMsgEl.textContent = 'All notifications marked as read.';
 				await loadClientNotifications(false);
 			} catch (error) {
 				if (msgEl) msgEl.textContent = error.message;
+				if (pageMsgEl) pageMsgEl.textContent = error.message;
 			}
-		});
-		document.querySelector('#header-notif-link')?.addEventListener('click', () => {
-			setTimeout(() => {
-				document.querySelector('#client-notifications-card')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
-			}, 220);
+		}
+
+		document.querySelector('#client-notifs-refresh')?.addEventListener('click', () => loadClientNotifications(false));
+		document.querySelector('#page-notifs-refresh')?.addEventListener('click', () => loadClientNotifications(false));
+		document.querySelector('#page-notifs-inbox-refresh')?.addEventListener('click', () => loadClientNotifications(false));
+		document.querySelector('#client-notifs-mark-read')?.addEventListener('click', markAllClientNotificationsRead);
+		document.querySelector('#page-notifs-mark-read')?.addEventListener('click', markAllClientNotificationsRead);
+		document.querySelector('#guest-notifs-mark-read')?.addEventListener('click', markAllClientNotificationsRead);
+		document.querySelector('#guest-notif-lookup-form')?.addEventListener('submit', async (event) => {
+			event.preventDefault();
+			const input = document.querySelector('#guest-notif-email');
+			const pageMsgEl = document.querySelector('#page-notifications-message');
+			const email = String(input?.value || '').trim().toLowerCase();
+			if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+				if (pageMsgEl) pageMsgEl.textContent = 'Enter a valid email address used on your booking.';
+				return;
+			}
+			saveLastBookingEmail(email);
+			if (pageMsgEl) pageMsgEl.textContent = 'Checking notifications…';
+			lastSeenNotifId = 0;
+			await loadClientNotifications(false);
+			startClientNotifPolling();
 		});
 
 		document.querySelector('#client-bookings-refresh')?.addEventListener('click', loadClientBookings);
@@ -3752,6 +3941,9 @@
 			const profileCard = document.querySelector('#client-profile-card');
 			const notifsCard = document.querySelector('#client-notifications-card');
 			const bookingsCard = document.querySelector('#client-bookings-card');
+			const notifSignedInBar = document.querySelector('#notif-signed-in-bar');
+			const notifGuestCard = document.querySelector('#notif-guest-lookup-card');
+			const notifSignedInSub = document.querySelector('#notif-signed-in-sub');
 			const headerLink = document.querySelector('#header-account-link');
 			const headerNotifLink = document.querySelector('#header-notif-link');
 			const quickLink = document.querySelector('#quick-account-link');
@@ -3760,6 +3952,9 @@
 				if (profileCard) profileCard.hidden = false;
 				if (notifsCard) notifsCard.hidden = false;
 				if (bookingsCard) bookingsCard.hidden = false;
+				if (notifSignedInBar) notifSignedInBar.hidden = false;
+				if (notifGuestCard) notifGuestCard.hidden = true;
+				if (notifSignedInSub) notifSignedInSub.textContent = `Showing notifications for ${currentClientAccount.email}.`;
 				if (headerNotifLink) headerNotifLink.hidden = currentActivePage === 'admin';
 				document.querySelector('#client-profile-name').textContent = currentClientAccount.full_name || '';
 				document.querySelector('#client-profile-email').textContent = currentClientAccount.email || '';
@@ -3779,15 +3974,25 @@
 				loadClientNotifications(false);
 				startClientNotifPolling();
 			} else {
-				stopClientNotifPolling();
 				lastSeenNotifId = 0;
 				if (authCard) authCard.hidden = false;
 				if (profileCard) profileCard.hidden = true;
 				if (notifsCard) notifsCard.hidden = true;
 				if (bookingsCard) bookingsCard.hidden = true;
-				if (headerNotifLink) headerNotifLink.hidden = true;
+				if (notifSignedInBar) notifSignedInBar.hidden = true;
+				if (notifGuestCard) notifGuestCard.hidden = false;
+				if (headerNotifLink) headerNotifLink.hidden = currentActivePage === 'admin';
 				if (headerLink) headerLink.textContent = 'Sign in';
 				if (quickLink) quickLink.textContent = 'Client Account';
+				const savedGuestEmail = getGuestLookupEmail();
+				const guestInput = document.querySelector('#guest-notif-email');
+				if (guestInput && savedGuestEmail && !guestInput.value.trim()) guestInput.value = savedGuestEmail;
+				loadClientNotifications(false);
+				if (savedGuestEmail) {
+					startClientNotifPolling();
+				} else {
+					stopClientNotifPolling();
+				}
 			}
 		}
 
@@ -3801,7 +4006,7 @@
 			} catch {
 				// Fall through to static preview
 			}
-			const savedId = Number(window.sessionStorage.getItem(STATIC_CLIENT_AUTH_KEY) || 0);
+			const savedId = getStaticClientAuthId();
 			if (!savedId) {
 				applyClientAccount(null);
 				return;
@@ -3878,7 +4083,7 @@
 				};
 				db.clientAccounts.unshift(account);
 				window.localStorage.setItem(STATIC_DB_KEY, JSON.stringify(db));
-				window.sessionStorage.setItem(STATIC_CLIENT_AUTH_KEY, String(account.id));
+				setStaticClientAuthId(account.id);
 				form.reset();
 				msg.textContent = '';
 				applyClientAccount(account);
@@ -3924,7 +4129,7 @@
 				if (!account) throw new Error('Invalid email or password.');
 				const expectedHash = await hashClientPasswordStatic(password, account.password_salt || '');
 				if (expectedHash !== account.password_hash) throw new Error('Invalid email or password.');
-				window.sessionStorage.setItem(STATIC_CLIENT_AUTH_KEY, String(account.id));
+				setStaticClientAuthId(account.id);
 				form.reset();
 				msg.textContent = '';
 				applyClientAccount(account);
@@ -3944,8 +4149,8 @@
 			} catch {
 				// Always sign out locally as well
 			}
-			window.sessionStorage.removeItem(CLIENT_TOKEN_KEY);
-			window.sessionStorage.removeItem(STATIC_CLIENT_AUTH_KEY);
+			clearClientToken();
+			clearStaticClientAuthId();
 			applyClientAccount(null);
 			showToast('Signed out.');
 		});
@@ -3956,8 +4161,8 @@
 				if (event?.data?.type === 'booking-created' || event?.data?.type === 'booking-updated' || event?.data?.type === 'slots-updated') {
 					refreshBookingSlots();
 					refreshHomeSlots();
-					if (currentClientAccount) {
-						loadClientBookings();
+					if (currentClientAccount) loadClientBookings();
+					if (currentClientAccount || getGuestLookupEmail()) {
 						loadClientNotifications(event?.data?.type === 'booking-updated');
 					}
 				}
@@ -3968,8 +4173,8 @@
 				loadGallery();
 				refreshBookingSlots();
 				refreshHomeSlots();
-				if (currentClientAccount) {
-					loadClientBookings();
+				if (currentClientAccount) loadClientBookings();
+				if (currentClientAccount || getGuestLookupEmail()) {
 					loadClientNotifications(true);
 				}
 			}
@@ -3977,6 +4182,6 @@
 		loadGallery();
 		loadClientSession();
 	</script>
-	<script src="api/admin-dashboard.js?v=25"></script>
+	<script src="api/admin-dashboard.js?v=26"></script>
 </body>
 </html>

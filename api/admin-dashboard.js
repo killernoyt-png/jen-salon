@@ -900,23 +900,28 @@
 		return 'pending';
 	}
 
-	async function notifyClientForBooking({ id, eventType, note = '' }) {
-		let notifyRes = null;
-		try {
-			notifyRes = await request('admin/bookings/notify', {
-				method: 'POST',
-				body: JSON.stringify({
-					booking_id: Number(id),
-					event_type: eventType,
-					note: String(note || '')
-				})
-			});
-		} catch (error) {
-			return { ok: false, message: `Notification failed: ${error.message}` };
+	async function notifyClientForBooking({ id, eventType, note = '', existingNotificationId = null, recipientEmail = '' }) {
+		let notificationId = existingNotificationId ? Number(existingNotificationId) : null;
+		let recipient = recipientEmail || '';
+		if (!notificationId) {
+			let notifyRes = null;
+			try {
+				notifyRes = await request('admin/bookings/notify', {
+					method: 'POST',
+					body: JSON.stringify({
+						booking_id: Number(id),
+						event_type: eventType,
+						note: String(note || '')
+					})
+				});
+				notificationId = notifyRes?.notification_id || null;
+				recipient = notifyRes?.recipient_email || recipient;
+			} catch (error) {
+				return { ok: false, message: `Notification failed: ${error.message}` };
+			}
 		}
-		const emailRes = await triggerBookingEmail(id, eventType, note, notifyRes?.notification_id || null);
+		const emailRes = await triggerBookingEmail(id, eventType, note, notificationId);
 		broadcastSlotsUpdated({ booking_id: Number(id), event_type: eventType });
-		const recipient = notifyRes?.recipient_email || '';
 		if (emailRes?.ok) {
 			return { ok: true, message: `Notified ${recipient || 'client'} (Booking #${id}): Client portal notified & email sent.` };
 		}
@@ -954,7 +959,19 @@
 			}
 			let notifyInfo = null;
 			if (emailEvent) {
-				notifyInfo = await notifyClientForBooking({ id, eventType: emailEvent, note: note || '' });
+				let existingNotificationId = null;
+				if (emailEvent === 'payment_paid' && updateRes?.payment_notification_id) {
+					existingNotificationId = updateRes.payment_notification_id;
+				} else if (emailEvent === statusToEventType(status) && updateRes?.status_notification_id) {
+					existingNotificationId = updateRes.status_notification_id;
+				}
+				notifyInfo = await notifyClientForBooking({
+					id,
+					eventType: emailEvent,
+					note: note || '',
+					existingNotificationId,
+					recipientEmail: updateRes?.client_email || ''
+				});
 			} else {
 				broadcastSlotsUpdated({ booking_id: id });
 			}
@@ -1039,12 +1056,19 @@
 				const statusNotify = await notifyClientForBooking({
 					id,
 					eventType: statusToEventType(status),
-					note: statusNote
+					note: statusNote,
+					existingNotificationId: res.status_notification_id || null,
+					recipientEmail: res.client_email || ''
 				});
 				if (statusNotify?.message) notices.push(statusNotify.message);
 			}
 			if (res?.payment_changed && paymentStatus === 'paid') {
-				const payNotify = await notifyClientForBooking({ id, eventType: 'payment_paid' });
+				const payNotify = await notifyClientForBooking({
+					id,
+					eventType: 'payment_paid',
+					existingNotificationId: res.payment_notification_id || null,
+					recipientEmail: res.client_email || ''
+				});
 				if (payNotify?.message) notices.push(payNotify.message);
 			}
 			if (!res?.status_changed && !(res?.payment_changed && paymentStatus === 'paid')) {
